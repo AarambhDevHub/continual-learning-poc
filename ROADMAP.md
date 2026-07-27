@@ -21,8 +21,8 @@ Phase 7 is complete — each is independent and compares against the same Phase 
 ## Phase Map (Quick Reference)
 
 ```
-Phase 0  →  Project setup + core types              (1 day)     [i3]
-Phase 1  →  Tokenizer                                (1–2 days)  [i3]
+Phase 0  →  Project setup + core types              (1 day)     [i3]  ✅ DONE
+Phase 1  →  Tokenizer                                (1–2 days)  [i3]  ✅ DONE
 Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]
 Phase 3  →  Model architecture                       (3–4 days)  [i3]
 Phase 4  →  Stage 1 training + checkpoint save       (3–4 days)  [i3]
@@ -122,29 +122,32 @@ vocabulary (fictional names + attribute words).
 
 ### Tasks
 ```
-[ ] src/tokenizer.rs
+[x] src/tokenizer.rs
       BpeTokenizer wraps `tokenizers::Tokenizer`
       fn train(corpus_path: &Path, vocab_size: usize) -> Result<Self>
           // delegates to tokenizers::trainers::BpeTrainer, reserves
           // <|endoftext|>=0, <|pad|>=1, <|bos|>=2
+          // GPT-2 style ByteLevel pre-tokenizer (add_prefix_space=false)
+          // for exact encode→decode round-trip on any UTF-8 input
       fn from_pretrained(tokenizer_json_path: &Path) -> Result<Self>
       fn encode(&self, text: &str) -> Result<Vec<u32>>
       fn decode(&self, ids: &[u32]) -> Result<String>
       fn save(&self, path: &Path) -> Result<()>   // writes tokenizer.json
       fn vocab_size(&self) -> usize
+      // also exported: EOT_TOKEN/PAD_TOKEN/BOS_TOKEN, EOT_ID/PAD_ID/BOS_ID
 ```
 
 ### Tests
 ```
-[ ] train on a small sample corpus, vocab_size matches config
-[ ] encode("Alice's favorite color is blue") → decode(ids) == original text
-[ ] special token IDs (0, 1, 2) are stable across train() and from_pretrained()
+[x] train on a small sample corpus, vocab_size matches config
+[x] encode("Alice's favorite color is blue") → decode(ids) == original text
+[x] special token IDs (0, 1, 2) are stable across train() and from_pretrained()
 ```
 
 ### Milestone
 ```
-cargo test tokenizer:: — all pass.
-git commit -m "feat: Phase 1 — BPE tokenizer train/load/encode/decode"
+[x] cargo test tokenizer:: — all 3 pass (6/6 total including Phase 0).
+[x] git commit -m "feat: Phase 1 — BPE tokenizer train/load/encode/decode"
 ```
 
 ---
