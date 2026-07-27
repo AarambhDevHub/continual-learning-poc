@@ -4,6 +4,24 @@
 
 ### Added
 
+- **CLI — clap 4.6.4 derive-based interface** (`src/main.rs`)
+  - Full `clap` derive CLI replaces the manual `env::args` dispatch.
+  - Top-level `--help` shows the full 12-phase project roadmap with phase status.
+  - `--version` prints `continual-learning-poc 0.1.0` (auto from `Cargo.toml`).
+  - **`generate-data` subcommand** — all parameters exposed as typed flags:
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--n-examples <N>` | `800` | Total examples before split (capped at ≈800 unique pairs) |
+    | `--probe-fraction <F>` | `0.2` | Fraction of `(name,attribute)` keys held out as probes |
+    | `--forgetting-probes <N>` | `100` | Training examples promoted to cloze forgetting probes |
+    | `--seed <SEED>` | `42` | RNG seed — same seed = identical output |
+    | `--output-dir <DIR>` | `data` | Destination directory (auto-created) |
+
+  - Each flag has a short `--help` line and a detailed `--help` paragraph.
+  - Output summary printed after generation with exact file paths and counts.
+  - Tip printed pointing to the forgetting-probe file for Stage 2 re-evaluation.
+
 - **Phase 2 — Dataset Generator** (`src/dataset/names_facts.rs`, `src/dataset/mod.rs`)
   - `Example` struct — `(name, attribute, value, text)` tuple, fully `Serialize + Deserialize`.
   - `ClozeProbe` struct — `(name, attribute, prompt, expected)` evaluation record;
