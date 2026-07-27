@@ -1,22 +1,21 @@
 ---
-name: Feature request
-about: Suggest an idea for continual-learning-poc
-title: ''
+name: Feature request / mitigation idea
+about: Suggest an improvement or a new continual-learning mitigation strategy
+title: "[FEATURE] "
 labels: enhancement
-assignees: ''
 ---
 
-**Is your feature request related to a problem?**
-A clear and concise description of the problem.
+## What are you proposing?
+A clear description of the feature, or the mitigation technique you'd like to see
+implemented.
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+## Why does it matter for this project?
+How does it help measure or reduce catastrophic forgetting? Link a paper or reference
+if you have one — very welcome even without an implementation attached.
 
-**Describe alternatives you've considered**
-Any alternative solutions or features you've considered.
+## Rough implementation sketch (optional)
+If you already have an idea of which module this would live in
+(see `ARCHITECTURE.md` §11), sketch it here.
 
-**Which phase of the roadmap does this relate to?**
-Reference the relevant Phase in ROADMAP.md if applicable.
-
-**Additional context**
-Add any other context or screenshots.
+## Alternatives considered
+Any other approaches you thought about and why you didn't propose those instead.

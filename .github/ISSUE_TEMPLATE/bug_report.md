@@ -1,24 +1,27 @@
 ---
 name: Bug report
-about: Report a bug to help us improve
-title: ''
+about: Report something that isn't working as expected
+title: "[BUG] "
 labels: bug
-assignees: ''
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+## Describe the bug
+A clear description of what's wrong.
 
-**To Reproduce**
-Steps to reproduce the behaviour.
+## To Reproduce
+Command(s) run, e.g.:
+```
+cargo run -- train-stage2 --strategy lora --rank 8 --steps 1000
+```
 
-**Expected behaviour**
-What you expected to happen.
+## Expected behavior
+What you expected to happen instead.
 
-**Environment**
-- OS: [e.g. Ubuntu 24.04]
-- Rust version: `rustc --version`
-- continual-learning-poc version / commit
+## Environment
+- OS:
+- Rust version (`rustc --version`):
+- Config used (`nano` / `small`):
+- Commit / tag:
 
-**Additional context**
-Add any other context about the problem here.
+## Additional context
+Logs, stack traces, or anything else relevant.

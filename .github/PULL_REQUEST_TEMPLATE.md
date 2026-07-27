@@ -1,22 +1,29 @@
-## Description
+## What does this PR do?
+A short description of the change.
 
-Please include a summary of the change and which issue is fixed.
-
-Fixes #(issue)
+## Related issue / roadmap phase
+Closes #
+Roadmap phase (if applicable):
 
 ## Type of change
-
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Breaking change
-- [ ] Documentation update
+- [ ] `feat` — new feature or mitigation strategy
+- [ ] `fix` — bug fix
+- [ ] `docs` — documentation only
+- [ ] `test` — adding or improving tests
+- [ ] `chore` — dependency bump, tooling, refactor with no behavior change
 
 ## Checklist
-
-- [ ] `cargo check --locked` passes
-- [ ] `cargo test --no-fail-fast --locked` passes
 - [ ] `cargo fmt --check` passes
-- [ ] `cargo clippy -- -D warnings` passes
-- [ ] No TODOs, placeholders, generated weights, or model artifacts were added
-- [ ] Corresponding tests added (if applicable)
-- [ ] ROADMAP.md phase checklist updated (if applicable)
+- [ ] `cargo clippy --all-targets -- -D warnings` passes
+- [ ] `cargo test` passes
+- [ ] Added/updated tests for the change
+- [ ] Updated `ARCHITECTURE.md` or `ROADMAP.md` if this changes the design or plan
+
+## Results (if this affects forgetting/retention numbers)
+| Metric | Before | After |
+|---|---|---|
+| Stage 1 retention % | | |
+| Stage 2 acquisition % | | |
+
+## Additional notes
+Anything reviewers should know.
