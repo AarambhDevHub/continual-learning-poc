@@ -1,1 +1,5 @@
 /target
+
+# Generated at runtime — not committed to source control
+/data/
+/checkpoints/
