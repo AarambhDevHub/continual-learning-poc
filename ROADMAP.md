@@ -79,8 +79,8 @@ full module layout.
 
 ### Tasks
 ```
-[ ] cargo new --bin continual-learning-poc
-[ ] src/config.rs
+[x] cargo new --bin continual-learning-poc
+[x] src/config.rs
       ModelConfig { n_layer, n_embd, n_head, ffn_dim, vocab_size,
                      max_seq_len, norm_eps, tie_embeddings }
       impl ModelConfig {
@@ -91,7 +91,7 @@ full module layout.
       }
       TrainConfig { lr, batch_size, max_steps, warmup_steps,
                      eval_steps, checkpoint_dir }
-[ ] src/error.rs
+[x] src/error.rs
       PocError { Config(String), Candle(#[from] candle_core::Error),
                  Io(#[from] std::io::Error), Json(#[from] serde_json::Error),
                  Tokenizer(String), Checkpoint(String) }
@@ -100,14 +100,14 @@ full module layout.
 
 ### Tests
 ```
-[ ] ModelConfig::nano() and ::small() produce expected field values
-[ ] round-trip: config.save_json() → from_json() equals original
+[x] ModelConfig::nano() and ::small() produce expected field values
+[x] round-trip: config.save_json() → from_json() equals original
 ```
 
 ### Milestone
 ```
-cargo check passes.
-git init && git commit -m "chore: Phase 0 — project setup, ModelConfig, error types"
+[x] cargo check passes.
+[x] git init && git commit -m "chore: Phase 0 — project setup, ModelConfig, error types"
 ```
 
 ---
