@@ -4,6 +4,48 @@
 
 ### Added
 
+- **CLI — clap 4.6.4 derive-based interface** (`src/main.rs`)
+  - Full `clap` derive CLI replaces the manual `env::args` dispatch.
+  - Top-level `--help` shows the full 12-phase project roadmap with phase status.
+  - `--version` prints `continual-learning-poc 0.1.0` (auto from `Cargo.toml`).
+  - **`generate-data` subcommand** — all parameters exposed as typed flags:
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--n-examples <N>` | `800` | Total examples before split (capped at ≈800 unique pairs) |
+    | `--probe-fraction <F>` | `0.2` | Fraction of `(name,attribute)` keys held out as probes |
+    | `--forgetting-probes <N>` | `100` | Training examples promoted to cloze forgetting probes |
+    | `--seed <SEED>` | `42` | RNG seed — same seed = identical output |
+    | `--output-dir <DIR>` | `data` | Destination directory (auto-created) |
+
+  - Each flag has a short `--help` line and a detailed `--help` paragraph.
+  - Output summary printed after generation with exact file paths and counts.
+  - Tip printed pointing to the forgetting-probe file for Stage 2 re-evaluation.
+
+- **Phase 2 — Dataset Generator** (`src/dataset/names_facts.rs`, `src/dataset/mod.rs`)
+  - `Example` struct — `(name, attribute, value, text)` tuple, fully `Serialize + Deserialize`.
+  - `ClozeProbe` struct — `(name, attribute, prompt, expected)` evaluation record;
+    `expected` carries a **leading space** (e.g. `" blue"`) matching the ByteLevel
+    tokenizer's word-initial encoding, so token-level accuracy comparisons in Phase 7
+    require zero post-processing.
+  - `generate_corpus(n_examples, seed) → Vec<Example>` — deterministic seeded generation
+    using `rand::rngs::StdRng`. Samples from 200 fictional first names × 4 attribute
+    categories × 10 values each (~8,000 unique triples); each `(name, attribute)` pair
+    appears at most once.
+  - `split_train_probe(examples, probe_fraction, seed) → (Vec<Example>, Vec<Example>)` —
+    zero-overlap split partitioned on `(name, attribute)` keys.
+  - `to_cloze_probes(examples) → Vec<ClozeProbe>` — strips the trailing value; preserves
+    leading space for ByteLevel-tokenizer compatibility.
+  - `write_jsonl<T: Serialize>` / `read_jsonl<T: DeserializeOwned>` — generic `.jsonl` I/O.
+  - `NamesFactsCorpus { train, probe, forgetting_probe }` — one-call builder + `.save()`:
+    - `data/stage1_names_facts.jsonl` — training corpus
+    - `data/stage1_probes.jsonl` — held-out generalization probes (never trained on)
+    - `data/stage1_forgetting_probes.jsonl` — cloze probes from a fixed train subset,
+      re-evaluated after Stage 2 to compute the forgetting delta
+  - 5 unit tests: determinism, zero-overlap split, cloze format, jsonl round-trip,
+    corpus size/membership. All 11 project tests pass (Phase 0 + 1 + 2).
+  - Updated `.gitignore` to exclude `data/` and `checkpoints/` (runtime-generated).
+
 - **Phase 1 — Tokenizer** (`src/tokenizer.rs`)
   - `BpeTokenizer` struct wrapping `tokenizers = "0.22"` (HuggingFace tokenizers crate).
   - `BpeTokenizer::train(corpus_path, vocab_size)` — trains a BPE tokenizer from a

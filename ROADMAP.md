@@ -23,7 +23,7 @@ Phase 7 is complete — each is independent and compares against the same Phase 
 ```
 Phase 0  →  Project setup + core types              (1 day)     [i3]  ✅ DONE
 Phase 1  →  Tokenizer                                (1–2 days)  [i3]  ✅ DONE
-Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]
+Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]  ✅ DONE
 Phase 3  →  Model architecture                       (3–4 days)  [i3]
 Phase 4  →  Stage 1 training + checkpoint save       (3–4 days)  [i3]
 Phase 5  →  Evaluation harness                       (2 days)    [i3]
@@ -162,19 +162,20 @@ and a separate Stage 1 **forgetting-probe** set — all saved as `.jsonl`.
 
 ### Tasks
 ```
-[ ] src/dataset/names_facts.rs
-      NAME_LIST: ~200 fictional first names
+[x] src/dataset/names_facts.rs
+      NAME_LIST: ~200 fictional first names (tabular layout, #[rustfmt::skip])
       ATTRIBUTE_TEMPLATES:
           "{name}'s favorite color is {value}."
           "{name}'s hobby is {value}."
           "{name} works as a {value}."
           "{name}'s pet is a {value}."
       fn generate_corpus(n_examples: usize, seed: u64) -> Vec<Example>
-      fn split_train_probe(examples, probe_fraction: f32) -> (Vec<Example>, Vec<Example>)
+      fn split_train_probe(examples, probe_fraction: f32, seed: u64) -> (Vec<Example>, Vec<Example>)
       fn to_cloze_probes(examples: &[Example]) -> Vec<ClozeProbe>
-          // "Alice's favorite color is" -> expected "blue"
-      fn write_jsonl(examples, path) -> Result<()>
-[ ] Generate and save:
+          // "Alice's favorite color is" -> expected " blue"  (leading space for ByteLevel tokenizer)
+      fn write_jsonl / read_jsonl  (generic .jsonl I/O)
+      NamesFactsCorpus { train, probe, forgetting_probe } + generate() + save()
+[x] Generate and save (via NamesFactsCorpus::save()):
       data/stage1_names_facts.jsonl   (train set)
       data/stage1_probes.jsonl        (held-out generalization probes)
       data/stage1_forgetting_probes.jsonl  (fixed training-sentence subset, re-evaluated after Stage 2)
@@ -182,15 +183,19 @@ and a separate Stage 1 **forgetting-probe** set — all saved as `.jsonl`.
 
 ### Tests
 ```
-[ ] generate_corpus(n, seed) is deterministic for a fixed seed
-[ ] train/probe split has no overlapping (name, attribute) pairs
-[ ] cloze probes strip exactly the expected value, prompt reconstructs cleanly
+[x] generate_corpus(n, seed) is deterministic for a fixed seed
+[x] train/probe split has no overlapping (name, attribute) pairs
+[x] cloze probes strip exactly the expected value, prompt reconstructs cleanly
+[x] write_jsonl → read_jsonl round-trip preserves all fields (bonus)
+[x] NamesFactsCorpus::generate sizes and forgetting probe subset correctness (bonus)
 ```
 
 ### Milestone
 ```
-data/stage1_*.jsonl exist and load back via serde_json without error.
-git commit -m "feat: Phase 2 — synthetic names-facts corpus + probe generator"
+[x] data/stage1_*.jsonl generated and load back via serde_json without error.
+[x] 11/11 tests pass (Phase 0 + Phase 1 + Phase 2)
+[x] cargo clippy -- -D warnings clean
+[x] git commit -m "feat: Phase 2 — synthetic names-facts corpus + probe generator"
 ```
 
 ---
