@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - v1.0.0
+
+permissions:
+  contents: write
+  checks: write
+  issues: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Validate and release v1.0.0 source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      - name: Verify release tag
+        run: test "${GITHUB_REF_NAME}" = "v1.0.0"
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Check
+        run: cargo check --all-targets --locked
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --no-fail-fast --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Verify CLI
+        run: |
+          test "$(target/release/continual-learning-poc --version)" = "continual-learning-poc 1.0.0"
+          target/release/continual-learning-poc --version
+          target/release/continual-learning-poc --help
+
+      - name: Dependency audit
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: continual-learning-poc v1.0.0
+          body_path: .github/release-notes/v1.0.0.md
+          generate_release_notes: true
+          make_latest: true

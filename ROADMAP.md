@@ -1,0 +1,593 @@
+# ROADMAP.md — continual-learning-poc
+
+> Step-by-step build plan for a research testbed, not a product. Every phase ends with
+> working, testable code. Start Phase 0 today on your i3. No GPU required at any point.
+
+---
+
+## How to Read This Roadmap
+
+Each phase has:
+- **Goal** — exactly what you will have when this phase is done
+- **Tasks** — the checklist to follow, in order
+- **Tests** — what you write to prove it works
+- **Milestone** — how you know you are done
+
+Work top to bottom. Phases 8–11 (mitigation strategies) can be done in any order once
+Phase 7 is complete — each is independent and compares against the same Phase 6 baseline.
+
+---
+
+## Phase Map (Quick Reference)
+
+```
+Phase 0  →  Project setup + core types              (1 day)     [i3]
+Phase 1  →  Tokenizer                                (1–2 days)  [i3]
+Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]
+Phase 3  →  Model architecture                       (3–4 days)  [i3]
+Phase 4  →  Stage 1 training + checkpoint save       (3–4 days)  [i3]
+Phase 5  →  Evaluation harness                       (2 days)    [i3]
+Phase 6  →  Stage 2 corpus + naive continual training (2–3 days) [i3]
+Phase 7  →  Forgetting measurement                   (1–2 days)  [i3]
+Phase 8  →  Mitigation: replay buffer                (2–3 days)  [i3]
+Phase 9  →  Mitigation: partial freeze               (2 days)    [i3]
+Phase 10 →  Mitigation: LoRA/DoRA adapter            (3–4 days)  [i3]
+Phase 11 →  Mitigation: EWC-lite (stretch)            (3–4 days)  [i3]
+Phase 12 →  Comparison report                        (2–3 days)  [i3]
+```
+
+**Total realistic estimate: 25–36 days** — deliberately a fraction of aarambh-ai's
+timeline, because the entire point of this project is to answer one question quickly,
+not to ship a product.
+
+---
+
+## `Cargo.toml` (write this first, never change it)
+
+```toml
+[package]
+name = "continual-learning-poc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+candle-core        = "0.10"
+candle-nn          = "0.10"
+tokenizers         = "0.22"
+safetensors        = "0.8"
+serde              = { version = "1", features = ["derive"] }
+serde_json         = "1"
+clap               = { version = "4", features = ["derive"] }
+anyhow             = "1"
+thiserror          = "2"
+rand               = "0.8"
+tracing            = "0.1"
+tracing-subscriber = "0.3"
+```
+
+No workspace — this is a single binary crate. See ARCHITECTURE.md Section 4 for the
+full module layout.
+
+---
+
+## Phase 0 — Project Setup + Core Types
+
+**Duration:** 1 day | **Hardware:** i3
+
+### Goal
+`cargo check` passes with zero errors. `config.rs` and `error.rs` are complete.
+
+### Tasks
+```
+[ ] cargo new --bin continual-learning-poc
+[ ] src/config.rs
+      ModelConfig { n_layer, n_embd, n_head, ffn_dim, vocab_size,
+                     max_seq_len, norm_eps, tie_embeddings }
+      impl ModelConfig {
+        fn nano() -> Self   // 4 layers, 128 embd, 4 heads, ~1.5M params
+        fn small() -> Self  // 6 layers, 256 embd, 8 heads, ~7.4M params
+        fn from_json(path) -> Result<Self>
+        fn save_json(&self, path) -> Result<()>
+      }
+      TrainConfig { lr, batch_size, max_steps, warmup_steps,
+                     eval_steps, checkpoint_dir }
+[ ] src/error.rs
+      PocError { Config(String), Candle(#[from] candle_core::Error),
+                 Io(#[from] std::io::Error), Json(#[from] serde_json::Error),
+                 Tokenizer(String), Checkpoint(String) }
+      pub type Result<T> = std::result::Result<T, PocError>;
+```
+
+### Tests
+```
+[ ] ModelConfig::nano() and ::small() produce expected field values
+[ ] round-trip: config.save_json() → from_json() equals original
+```
+
+### Milestone
+```
+cargo check passes.
+git init && git commit -m "chore: Phase 0 — project setup, ModelConfig, error types"
+```
+
+---
+
+## Phase 1 — Tokenizer
+
+**Duration:** 1–2 days | **Hardware:** i3
+
+### Goal
+A trainable BPE tokenizer that round-trips encode/decode correctly on the Stage 1
+vocabulary (fictional names + attribute words).
+
+### Tasks
+```
+[ ] src/tokenizer.rs
+      BpeTokenizer wraps `tokenizers::Tokenizer`
+      fn train(corpus_path: &Path, vocab_size: usize) -> Result<Self>
+          // delegates to tokenizers::trainers::BpeTrainer, reserves
+          // <|endoftext|>=0, <|pad|>=1, <|bos|>=2
+      fn from_pretrained(tokenizer_json_path: &Path) -> Result<Self>
+      fn encode(&self, text: &str) -> Result<Vec<u32>>
+      fn decode(&self, ids: &[u32]) -> Result<String>
+      fn save(&self, path: &Path) -> Result<()>   // writes tokenizer.json
+      fn vocab_size(&self) -> usize
+```
+
+### Tests
+```
+[ ] train on a small sample corpus, vocab_size matches config
+[ ] encode("Alice's favorite color is blue") → decode(ids) == original text
+[ ] special token IDs (0, 1, 2) are stable across train() and from_pretrained()
+```
+
+### Milestone
+```
+cargo test tokenizer:: — all pass.
+git commit -m "feat: Phase 1 — BPE tokenizer train/load/encode/decode"
+```
+
+---
+
+## Phase 2 — Dataset Generator (Names-Facts + Probes)
+
+**Duration:** 2–3 days | **Hardware:** i3
+
+### Goal
+A programmatic generator producing the Stage 1 training corpus, a held-out probe set,
+and a separate Stage 1 **forgetting-probe** set — all saved as `.jsonl`.
+
+### Tasks
+```
+[ ] src/dataset/names_facts.rs
+      NAME_LIST: ~200 fictional first names
+      ATTRIBUTE_TEMPLATES:
+          "{name}'s favorite color is {value}."
+          "{name}'s hobby is {value}."
+          "{name} works as a {value}."
+          "{name}'s pet is a {value}."
+      fn generate_corpus(n_examples: usize, seed: u64) -> Vec<Example>
+      fn split_train_probe(examples, probe_fraction: f32) -> (Vec<Example>, Vec<Example>)
+      fn to_cloze_probes(examples: &[Example]) -> Vec<ClozeProbe>
+          // "Alice's favorite color is" -> expected "blue"
+      fn write_jsonl(examples, path) -> Result<()>
+[ ] Generate and save:
+      data/stage1_names_facts.jsonl   (train set)
+      data/stage1_probes.jsonl        (held-out generalization probes)
+      data/stage1_forgetting_probes.jsonl  (fixed training-sentence subset, re-evaluated after Stage 2)
+```
+
+### Tests
+```
+[ ] generate_corpus(n, seed) is deterministic for a fixed seed
+[ ] train/probe split has no overlapping (name, attribute) pairs
+[ ] cloze probes strip exactly the expected value, prompt reconstructs cleanly
+```
+
+### Milestone
+```
+data/stage1_*.jsonl exist and load back via serde_json without error.
+git commit -m "feat: Phase 2 — synthetic names-facts corpus + probe generator"
+```
+
+---
+
+## Phase 3 — Model Architecture
+
+**Duration:** 3–4 days | **Hardware:** i3
+
+### Goal
+Full forward pass works end-to-end on random weights: token IDs in, `[batch, seq,
+vocab_size]` logits out, for both `nano` and `small` configs.
+
+### Tasks
+```
+[ ] src/model/embedding.rs
+      TokenPositionEmbedding { token_embed, position_embed }
+      fn forward(&self, token_ids: &Tensor) -> Result<Tensor>
+[ ] src/model/attention.rs
+      CausalSelfAttention { wq, wk, wv, wo, n_head }
+      fn forward(&self, x: &Tensor) -> Result<Tensor>   // causal mask applied internally
+[ ] src/model/ffn.rs
+      SwiGluFfn { w_gate, w_up, w_down }
+      fn forward(&self, x: &Tensor) -> Result<Tensor>
+[ ] src/model/block.rs
+      TransformerBlock { norm1, attn, norm2, ffn }
+      fn forward(&self, x: &Tensor) -> Result<Tensor>  // pre-norm + residual, both sublayers
+[ ] src/model/transformer.rs
+      PocModel { embedding, blocks: Vec<TransformerBlock>, final_norm, lm_head }
+      fn forward(&self, token_ids: &Tensor) -> Result<Tensor>
+      fn new(config: &ModelConfig, vb: VarBuilder) -> Result<Self>
+```
+
+### Tests
+```
+[ ] forward pass output shape == [batch, seq_len, vocab_size] for both configs
+[ ] causal mask verified: logits at position i unaffected by token at position i+1
+[ ] no NaNs/Infs in output on random input
+```
+
+### Milestone
+```
+cargo test model:: — all pass on nano and small configs.
+git commit -m "feat: Phase 3 — decoder-only transformer forward pass"
+git tag v0.3.0
+```
+
+---
+
+## Phase 4 — Stage 1 Training + Checkpoint Save
+
+**Duration:** 3–4 days | **Hardware:** i3
+
+### Goal
+Stage 1 training loop converges on the names-facts corpus; checkpoint saves as real
+`model.safetensors` + `config.json` + `tokenizer.json`, and reloads bit-identical.
+
+### Tasks
+```
+[ ] src/checkpoint.rs
+      fn save_checkpoint(model: &PocModel, config: &ModelConfig,
+                          tokenizer: &BpeTokenizer, dir: &Path) -> Result<()>
+          // candle_core::safetensors::save(&tensors, dir.join("model.safetensors"))
+          // config.save_json(dir.join("config.json"))
+          // tokenizer.save(dir.join("tokenizer.json"))
+      fn load_checkpoint(dir: &Path, device: &Device) -> Result<(PocModel, ModelConfig, BpeTokenizer)>
+[ ] src/train.rs
+      Trainer { model, optimizer: AdamW, config: TrainConfig }
+      fn train_stage1(dataset_path, tokenizer, model_config, train_config) -> Result<PocModel>
+      fn step(&mut self, batch) -> Result<f32>   // returns loss
+[ ] main.rs: `train-stage1` CLI subcommand
+```
+
+### Tests
+```
+[ ] loss decreases monotonically (smoothed) over a short training run
+[ ] save_checkpoint → load_checkpoint produces identical logits on a fixed input
+[ ] checkpoints/stage1/ contains exactly model.safetensors, config.json, tokenizer.json
+```
+
+### Milestone
+```
+cargo run -- train-stage1 --config nano --steps 2000
+checkpoints/stage1/ exists and reloads correctly.
+git commit -m "feat: Phase 4 — Stage 1 training loop, real checkpoint save/load"
+git tag v0.4.0
+```
+
+---
+
+## Phase 5 — Evaluation Harness
+
+**Duration:** 2 days | **Hardware:** i3
+
+### Goal
+A reusable eval function that scores probe accuracy and perplexity against any
+checkpoint — this becomes the tool every later phase depends on.
+
+### Tasks
+```
+[ ] src/eval.rs
+      fn probe_accuracy(model, tokenizer, probes: &[ClozeProbe]) -> f32
+          // exact-match on the expected completion's first token(s)
+      fn perplexity(model, tokenizer, examples: &[Example]) -> f32
+      struct EvalReport { probe_accuracy: f32, perplexity: f32 }
+[ ] main.rs: `eval` CLI subcommand — takes a checkpoint dir + probe file, prints EvalReport
+```
+
+### Tests
+```
+[ ] a model trained to convergence on a tiny fixture set scores >90% probe accuracy
+[ ] an untrained (random-init) model scores near-chance accuracy — sanity floor
+```
+
+### Milestone
+```
+cargo run -- eval --checkpoint checkpoints/stage1 --probes data/stage1_forgetting_probes.jsonl
+Baseline Stage 1 accuracy recorded — this number is the reference for every later phase.
+git commit -m "feat: Phase 5 — evaluation harness, Stage 1 baseline recorded"
+git tag v0.5.0
+```
+
+---
+
+## Phase 6 — Stage 2 Corpus + Naive Continual Training
+
+**Duration:** 2–3 days | **Hardware:** i3
+
+### Goal
+A disjoint-domain Stage 2 corpus exists, and a naive (unprotected) continual-training
+run — warm-started from Stage 1 — completes and saves its own checkpoint.
+
+### Tasks
+```
+[ ] src/dataset/stage2_corpus.rs
+      fn generate_stage2_corpus(n_examples, seed) -> Vec<Example>
+          // disjoint domain from Stage 1 — e.g. capital-city facts or arithmetic
+      data/stage2_corpus.jsonl
+[ ] src/train.rs
+      fn train_stage2(base_checkpoint_dir, stage2_dataset_path,
+                       train_config, mitigation: Mitigation::None) -> Result<PocModel>
+          // loads Stage 1 checkpoint as starting weights (warm start, not random init)
+[ ] main.rs: `train-stage2 --strategy naive` CLI subcommand
+```
+
+### Tests
+```
+[ ] Stage 2 loss decreases — the model is learning the new corpus
+[ ] Stage 2 starting weights match Stage 1's saved weights exactly (warm-start check)
+```
+
+### Milestone
+```
+cargo run -- train-stage2 --strategy naive --steps 1000
+checkpoints/stage2_naive/ exists.
+git commit -m "feat: Phase 6 — Stage 2 corpus, naive warm-started continual training"
+git tag v0.6.0
+```
+
+---
+
+## Phase 7 — Forgetting Measurement
+
+**Duration:** 1–2 days | **Hardware:** i3
+
+### Goal
+The actual forgetting number exists: Stage 1 probe accuracy, before vs. after Stage 2,
+for the naive baseline.
+
+### Tasks
+```
+[ ] src/eval.rs
+      fn forgetting_report(stage1_accuracy: f32, stage2_checkpoint_dir,
+                            stage1_probes, stage2_probes) -> ForgettingReport
+      struct ForgettingReport {
+          stage1_baseline_accuracy: f32,
+          stage1_post_stage2_accuracy: f32,
+          stage1_retention_pct: f32,       // post / baseline
+          stage2_acquisition_accuracy: f32,
+      }
+[ ] main.rs: `report` CLI subcommand — prints ForgettingReport as a table
+```
+
+### Tests
+```
+[ ] report on checkpoints/stage2_naive/ shows retention < 100% (forgetting is observed)
+[ ] report handles a checkpoint with zero forgetting gracefully (retention == 100%)
+```
+
+### Milestone
+```
+cargo run -- report --checkpoint checkpoints/stage2_naive
+Naive baseline forgetting number recorded — every mitigation strategy below is judged
+against this number.
+git commit -m "feat: Phase 7 — forgetting measurement, naive baseline recorded"
+git tag v0.7.0
+```
+
+---
+
+## Phase 8 — Mitigation: Replay Buffer
+
+**Duration:** 2–3 days | **Hardware:** i3
+
+### Goal
+Stage 2 training mixes a configurable fraction of Stage 1 data back into every batch.
+
+### Tasks
+```
+[ ] src/mitigation/replay.rs
+      ReplayBuffer { stage1_examples: Vec<Example>, replay_fraction: f32 }
+      fn mixed_batch(&self, stage2_batch, rng) -> Batch
+          // replaces replay_fraction of the batch with sampled Stage 1 examples
+[ ] main.rs: `train-stage2 --strategy replay --replay-fraction 0.2`
+```
+
+### Tests
+```
+[ ] mixed_batch respects replay_fraction within tolerance across many samples
+[ ] replay examples are drawn from stage1_examples only, never Stage 2 data
+```
+
+### Milestone
+```
+cargo run -- train-stage2 --strategy replay --replay-fraction 0.2 --steps 1000
+cargo run -- report --checkpoint checkpoints/stage2_replay
+Retention compared against the Phase 7 naive baseline.
+git commit -m "feat: Phase 8 — replay buffer mitigation"
+git tag v0.8.0
+```
+
+---
+
+## Phase 9 — Mitigation: Partial Freeze / Differential LR
+
+**Duration:** 2 days | **Hardware:** i3
+
+### Goal
+Stage 2 training freezes early transferred layers and only updates late layers + head
+at full learning rate.
+
+### Tasks
+```
+[ ] src/mitigation/freeze.rs
+      FreezePolicy { frozen_layer_indices: Vec<usize>, frozen_lr_scale: f32 }
+      fn apply(&self, model, optimizer) -> Result<()>
+          // zero (or scale down) gradients on frozen parameter groups before the AdamW step
+[ ] main.rs: `train-stage2 --strategy freeze --freeze-layers 0,1`
+```
+
+### Tests
+```
+[ ] frozen layer weights are bit-identical before and after a Stage 2 training run
+[ ] unfrozen layer weights change as expected
+```
+
+### Milestone
+```
+cargo run -- train-stage2 --strategy freeze --freeze-layers 0,1 --steps 1000
+cargo run -- report --checkpoint checkpoints/stage2_freeze
+git commit -m "feat: Phase 9 — partial layer freeze mitigation"
+git tag v0.9.0
+```
+
+---
+
+## Phase 10 — Mitigation: LoRA/DoRA Adapter
+
+**Duration:** 3–4 days | **Hardware:** i3
+
+### Goal
+Stage 2 trains only a small low-rank adapter; the entire Stage 1 base model stays
+frozen and untouched — the strategy expected to show the least forgetting.
+
+### Tasks
+```
+[ ] src/mitigation/lora.rs
+      LoraAdapter { rank: usize, alpha: f32, a: Tensor, b: Tensor }
+      fn inject(model: &mut PocModel, rank: usize) -> Result<Vec<LoraAdapter>>
+          // attaches low-rank adapters to attention projection weights
+      fn merge(model: &mut PocModel, adapters: &[LoraAdapter]) -> Result<()>
+          // for saving a merged checkpoint if desired
+[ ] main.rs: `train-stage2 --strategy lora --rank 8`
+```
+
+### Tests
+```
+[ ] base model weights are bit-identical before and after Stage 2 with LoRA
+[ ] only adapter A/B matrices receive nonzero gradients during Stage 2
+```
+
+### Milestone
+```
+cargo run -- train-stage2 --strategy lora --rank 8 --steps 1000
+cargo run -- report --checkpoint checkpoints/stage2_lora
+Expect retention close to 100% — this is the strategy the others are measured against
+for the "how close to zero forgetting can we get" question.
+git commit -m "feat: Phase 10 — LoRA adapter mitigation"
+git tag v0.10.0
+```
+
+---
+
+## Phase 11 — Mitigation: EWC-lite (Stretch)
+
+**Duration:** 3–4 days | **Hardware:** i3
+
+### Goal
+A diagonal Fisher-information approximation, computed from Stage 1, penalizes Stage 2
+updates to parameters that mattered most for Stage 1.
+
+### Tasks
+```
+[ ] src/mitigation/ewc.rs
+      fn estimate_fisher_diag(model, stage1_dataset) -> Tensor   // per-parameter importance
+      EwcPenalty { fisher_diag: Tensor, stage1_weights: Tensor, lambda: f32 }
+      fn penalty_loss(&self, current_weights: &Tensor) -> Result<Tensor>
+          // lambda * sum(fisher_diag * (current - stage1)^2)
+[ ] main.rs: `train-stage2 --strategy ewc --lambda 1000`
+```
+
+### Tests
+```
+[ ] fisher_diag is non-negative and correlates with parameters used most in Stage 1
+[ ] increasing lambda increases Stage 1 retention and decreases Stage 2 acquisition
+    (the tradeoff curve should be visible, not flat)
+```
+
+### Milestone
+```
+cargo run -- train-stage2 --strategy ewc --lambda 1000 --steps 1000
+cargo run -- report --checkpoint checkpoints/stage2_ewc
+git commit -m "feat: Phase 11 — EWC-lite mitigation (stretch goal)"
+git tag v0.11.0
+```
+
+---
+
+## Phase 12 — Comparison Report
+
+**Duration:** 2–3 days | **Hardware:** i3
+
+### Goal
+A single summary comparing every mitigation strategy tried, ready to write up or turn
+into content.
+
+### Tasks
+```
+[ ] main.rs: `report --all` — runs eval across every checkpoints/stage2_* directory
+[ ] Output: a table of strategy × (Stage 1 retention %, Stage 2 acquisition %, params trained)
+[ ] README.md summarizing findings, referencing this table
+```
+
+### Tests
+```
+[ ] `report --all` runs against every existing checkpoint without needing retraining
+```
+
+### Milestone
+```
+cargo run -- report --all
+Final comparison table produced — naive vs. replay vs. freeze vs. LoRA vs. EWC-lite.
+git commit -m "docs: Phase 12 — final comparison report across all mitigation strategies"
+git tag v1.0.0
+```
+
+---
+
+## Complete Phase Summary
+
+| # | Phase | Key Deliverable | Duration |
+|---|---|---|---|
+| 0 | Setup + Core Types | `cargo check` passes | 1 day |
+| 1 | Tokenizer | Encode/decode round-trip works | 1–2 days |
+| 2 | Dataset Generator | Stage 1 corpus + probe sets saved | 2–3 days |
+| 3 | Model Architecture | Forward pass produces valid logits | 3–4 days |
+| 4 | Stage 1 Training | Real checkpoint saved, reloads bit-identical | 3–4 days |
+| 5 | Evaluation Harness | Stage 1 baseline accuracy recorded | 2 days |
+| 6 | Stage 2 + Naive Training | Warm-started checkpoint saved | 2–3 days |
+| 7 | Forgetting Measurement | Naive baseline forgetting number recorded | 1–2 days |
+| 8 | Replay Mitigation | Retention vs. naive baseline compared | 2–3 days |
+| 9 | Freeze Mitigation | Retention vs. naive baseline compared | 2 days |
+| 10 | LoRA Mitigation | Retention vs. naive baseline compared | 3–4 days |
+| 11 | EWC-lite Mitigation (stretch) | Tradeoff curve vs. lambda observed | 3–4 days |
+| 12 | Comparison Report | Full strategy comparison table | 2–3 days |
+
+**Total realistic estimate: 25–36 days**
+
+---
+
+## Dependency Policy
+
+| Dependency | Used For |
+|---|---|
+| `candle-core`, `candle-nn` | Tensor backend, model, training |
+| `tokenizers` | BPE train + load |
+| `safetensors` | Checkpoint format |
+| `serde`, `serde_json` | `config.json` and `.jsonl` dataset files |
+| `clap` | CLI subcommands |
+| `rand` | Corpus generation, replay sampling |
+| `tracing` | Training/eval logging |
+
+**Forbidden:** PyTorch bindings, ONNX Runtime, Python FFI — same policy as aarambh-ai.
+All computation goes through `candle`.
