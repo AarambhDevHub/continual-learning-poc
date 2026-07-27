@@ -21,6 +21,11 @@
 //! These are registered with the trainer *before* any BPE merges, so they always
 //! occupy IDs 0, 1, and 2 regardless of corpus content.
 
+// These public items are the Phase 1 API; they will be consumed by Phase 2+
+// (dataset, training, eval). Until those modules exist, suppress dead_code so
+// `cargo clippy -- -D warnings` passes without hiding real future bugs.
+#![allow(dead_code)]
+
 use std::path::Path;
 
 use tokenizers::{
@@ -127,8 +132,9 @@ impl BpeTokenizer {
         // - Decoder inverts the byte mapping → perfect round-trip for any text.
         // - add_prefix_space(false): no leading space injected, so encode→decode
         //   produces the exact same string that was fed in.
-        tokenizer_impl
-            .with_pre_tokenizer(Some(ByteLevelPreTokenizer::default().add_prefix_space(false)));
+        tokenizer_impl.with_pre_tokenizer(Some(
+            ByteLevelPreTokenizer::default().add_prefix_space(false),
+        ));
         tokenizer_impl.with_decoder(Some(ByteLevelDecoder::default()));
 
         tokenizer_impl
