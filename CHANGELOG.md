@@ -4,6 +4,60 @@
 
 ### Added
 
+- **Phase 4 — Stage 1 Training + Checkpoint Save**
+
+  Full AdamW training loop on the names-facts corpus; checkpoint saves as
+  real `model.safetensors` + `config.json` + `tokenizer.json` and reloads
+  bit-identical. Implements ARCHITECTURE.md §9 (Stage 1 pipeline).
+
+  **New files**
+
+  | File | What it implements |
+  |---|---|
+  | `src/checkpoint.rs` | `save_checkpoint` (VarMap → 3 files) + `load_checkpoint` (mmaped safetensors → VarBuilder) |
+  | `src/train.rs` | `Trainer` struct (model + VarMap + AdamW); `train_stage1` loop with linear LR warm-up and causal LM loss |
+
+  **Modified files**
+
+  - `src/main.rs` — added `mod checkpoint; mod train;`; added `train-stage1`
+    CLI subcommand with `--config`, `--steps`, `--data-dir`, `--checkpoint-dir`
+
+  **Architecture decisions**
+
+  - **VarMap ownership model** — `Trainer` owns both `PocModel` and `VarMap`
+    together; dropping either alone would invalidate weight tensors
+  - **Save via `VarMap::save()`** — one call serialises all named tensors;
+    no manual tensor extraction loop needed
+  - **Load via `VarBuilder::from_mmaped_safetensors`** — correct candle
+    pattern for loading from disk without a pre-existing VarMap; the returned
+    `VarBuilder<'static>` is passed directly to `PocModel::new`
+  - **Causal LM objective** — `input = ids[0..T-1]`, `target = ids[1..T]`;
+    `candle_nn::loss::cross_entropy` on flattened `[B*T, V]` logits
+  - **Linear LR warm-up** — ramp from 0 → `lr` over `warmup_steps`, then
+    constant; applied per-step via `optimizer.set_learning_rate`
+
+  **Test results**
+
+  | Test | Assertion |
+  |---|---|
+  | `checkpoint::test_save_creates_three_files` | Dir contains exactly model.safetensors + config.json + tokenizer.json |
+  | `checkpoint::test_checkpoint_round_trip_logits` | Logits before save == logits after load (bit-identical f32) |
+  | `checkpoint::test_load_config_matches` | Loaded ModelConfig == original nano config |
+  | `train::test_step_batch_no_nan` | Single step returns finite non-negative loss |
+  | `train::test_loss_decreases` | Smoothed loss over steps 30–60 < steps 0–30 |
+
+  **All 32 tests pass, 0 clippy warnings.**
+
+  **Milestone smoke test result:**
+  ```
+  cargo run --release -- train-stage1 --config nano --steps 200
+  first step loss : 41.78
+  last  step loss : 10.44
+  checkpoints/stage1/model.safetensors  5.1 MB
+  checkpoints/stage1/config.json          160 B
+  checkpoints/stage1/tokenizer.json      15 KB
+  ```
+
 - **Phase 3 — Model Architecture** (`src/model/`)
 
   Full decoder-only transformer forward pass: token IDs `[B, T]` in,

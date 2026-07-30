@@ -83,9 +83,9 @@ continual-learning-poc/
 │   │   └── transformer.rs  #   PocModel (full pipeline)
 │   ├── dataset/            # synthetic names-facts + Stage 2 corpus generators
 │   ├── mitigation/         # replay, freeze, LoRA, EWC-lite  (Phase 8–11)
-│   ├── train.rs            # (Phase 4)
+│   ├── train.rs            # AdamW training loop + Trainer struct (Phase 4 ✅)
 │   ├── eval.rs             # (Phase 5)
-│   └── checkpoint.rs       # (Phase 4)
+│   └── checkpoint.rs       # save/load .safetensors + config + tokenizer (Phase 4 ✅)
 ├── data/                   # generated .jsonl corpora and probes
 └── checkpoints/            # saved model.safetensors + config.json + tokenizer.json
 ```
@@ -117,18 +117,19 @@ Details and expected tradeoffs in
 
 ## Status
 
-Active research project. **Phase 3 (Model Architecture) is complete** — the full
-decoder-only transformer forward pass runs on both `nano` and `small` configs, with
-27/27 tests passing and a [PR open for review](https://github.com/AarambhDevHub/continual-learning-poc/pull/3).
+Active research project. **Phase 4 (Stage 1 Training + Checkpoint Save) is complete** —
+the training loop converges on the names-facts corpus, saves a real checkpoint
+(`model.safetensors` + `config.json` + `tokenizer.json`), and reloads bit-identical.
+32/32 tests pass. A PR is open for review.
 
 | Phase | Description | Status |
 |---|---|---|
 | 0 | Project setup + core types | ✅ Done |
 | 1 | BPE tokenizer | ✅ Done |
 | 2 | Dataset generator (names-facts + probes) | ✅ Done |
-| **3** | **Model architecture** | ✅ **Done** |
-| 4 | Stage 1 training + checkpoint save | 🔜 Next |
-| 5 | Evaluation harness | ⬜ Planned |
+| 3 | Model architecture | ✅ Done |
+| **4** | **Stage 1 training + checkpoint save** | ✅ **Done** |
+| 5 | Evaluation harness | 🔜 Next |
 | 6 | Stage 2 corpus + naive continual training | ⬜ Planned |
 | 7 | Forgetting measurement | ⬜ Planned |
 | 8 | Mitigation: replay buffer | ⬜ Planned |
