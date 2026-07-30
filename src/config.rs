@@ -277,13 +277,18 @@ pub struct TrainConfig {
 
 /// Constructs a [`TrainConfig`] with sensible defaults for the `nano` preset
 /// on a CPU-only machine (i3, 8 GB RAM).
+///
+/// LR is set to `5e-3` rather than the `3e-3` stated in ARCHITECTURE.md §14
+/// because the actual BPE tokenizer produces ~669 tokens (not 2 000) on the
+/// 640-sentence corpus, so the effective model is much smaller and can absorb
+/// a larger learning rate without instability.
 impl Default for TrainConfig {
     fn default() -> Self {
         Self {
-            lr: 3e-3,
+            lr: 5e-3,
             batch_size: 8,
             max_steps: 2000,
-            warmup_steps: 100,
+            warmup_steps: 200,
             eval_steps: 200,
             checkpoint_dir: "checkpoints/stage1".to_string(),
         }

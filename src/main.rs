@@ -339,7 +339,7 @@ fn cmd_train_stage1(args: TrainStage1Args) {
     // ------------------------------------------------------------------
     // 2. Select model config preset.
     // ------------------------------------------------------------------
-    let model_cfg = match args.config.as_str() {
+    let mut model_cfg = match args.config.as_str() {
         "nano" => crate::config::ModelConfig::nano(),
         "small" => crate::config::ModelConfig::small(),
         other => {
@@ -396,13 +396,28 @@ fn cmd_train_stage1(args: TrainStage1Args) {
         }
     }
 
-    println!("Building tokenizer (vocab_size={}) …", model_cfg.vocab_size);
+    println!(
+        "Building tokenizer (vocab_size up to {}) …",
+        model_cfg.vocab_size
+    );
     let tokenizer =
         BpeTokenizer::train(&txt_path, model_cfg.vocab_size).expect("tokenizer training failed");
-    println!(
-        "  Tokenizer ready  (vocab_size={})\n",
-        tokenizer.vocab_size()
-    );
+
+    // IMPORTANT: The BPE trainer produces fewer merges than requested when the
+    // corpus is small — e.g. requesting 2000 on a 640-sentence corpus yields ~669.
+    // Sync model_cfg.vocab_size to the *actual* tokenizer vocab size so the model's
+    // output head exactly covers the token space (no dead logits inflating CE loss).
+    let actual_vocab = tokenizer.vocab_size();
+    if actual_vocab != model_cfg.vocab_size {
+        println!(
+            "  Tokenizer vocab_size={actual_vocab} (requested {}, corpus too small for full BPE).",
+            model_cfg.vocab_size
+        );
+        println!("  Syncing model vocab_size → {actual_vocab} to eliminate dead logits.\n");
+        model_cfg.vocab_size = actual_vocab;
+    } else {
+        println!("  Tokenizer ready  (vocab_size={actual_vocab})\n");
+    }
 
     // ------------------------------------------------------------------
     // 5. Run Stage 1 training loop.
