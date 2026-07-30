@@ -24,7 +24,7 @@ Phase 7 is complete — each is independent and compares against the same Phase 
 Phase 0  →  Project setup + core types              (1 day)     [i3]  ✅ DONE
 Phase 1  →  Tokenizer                                (1–2 days)  [i3]  ✅ DONE
 Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]  ✅ DONE
-Phase 3  →  Model architecture                       (3–4 days)  [i3]
+Phase 3  →  Model architecture                       (3–4 days)  [i3]  ✅ DONE
 Phase 4  →  Stage 1 training + checkpoint save       (3–4 days)  [i3]
 Phase 5  →  Evaluation harness                       (2 days)    [i3]
 Phase 6  →  Stage 2 corpus + naive continual training (2–3 days) [i3]
@@ -202,7 +202,7 @@ and a separate Stage 1 **forgetting-probe** set — all saved as `.jsonl`.
 
 ## Phase 3 — Model Architecture
 
-**Duration:** 3–4 days | **Hardware:** i3
+**Duration:** 3–4 days | **Hardware:** i3 ✅ **DONE**
 
 ### Goal
 Full forward pass works end-to-end on random weights: token IDs in, `[batch, seq,
@@ -210,19 +210,19 @@ vocab_size]` logits out, for both `nano` and `small` configs.
 
 ### Tasks
 ```
-[ ] src/model/embedding.rs
+[x] src/model/embedding.rs
       TokenPositionEmbedding { token_embed, position_embed }
       fn forward(&self, token_ids: &Tensor) -> Result<Tensor>
-[ ] src/model/attention.rs
+[x] src/model/attention.rs
       CausalSelfAttention { wq, wk, wv, wo, n_head }
       fn forward(&self, x: &Tensor) -> Result<Tensor>   // causal mask applied internally
-[ ] src/model/ffn.rs
+[x] src/model/ffn.rs
       SwiGluFfn { w_gate, w_up, w_down }
       fn forward(&self, x: &Tensor) -> Result<Tensor>
-[ ] src/model/block.rs
+[x] src/model/block.rs
       TransformerBlock { norm1, attn, norm2, ffn }
       fn forward(&self, x: &Tensor) -> Result<Tensor>  // pre-norm + residual, both sublayers
-[ ] src/model/transformer.rs
+[x] src/model/transformer.rs
       PocModel { embedding, blocks: Vec<TransformerBlock>, final_norm, lm_head }
       fn forward(&self, token_ids: &Tensor) -> Result<Tensor>
       fn new(config: &ModelConfig, vb: VarBuilder) -> Result<Self>
@@ -230,16 +230,16 @@ vocab_size]` logits out, for both `nano` and `small` configs.
 
 ### Tests
 ```
-[ ] forward pass output shape == [batch, seq_len, vocab_size] for both configs
-[ ] causal mask verified: logits at position i unaffected by token at position i+1
-[ ] no NaNs/Infs in output on random input
+[x] forward pass output shape == [batch, seq_len, vocab_size] for both configs
+[x] causal mask verified: logits at position i unaffected by token at position i+1
+[x] no NaNs/Infs in output on random input
 ```
 
 ### Milestone
 ```
-cargo test model:: — all pass on nano and small configs.
-git commit -m "feat: Phase 3 — decoder-only transformer forward pass"
-git tag v0.3.0
+[x] cargo test model:: — 27/27 pass on nano and small configs
+[x] git commit -m "feat: Phase 3 — decoder-only transformer forward pass"
+[ ] git tag v0.3.0  ← pending merge to main
 ```
 
 ---
