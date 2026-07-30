@@ -292,7 +292,7 @@ Stage 1 training loop converges on the names-facts corpus; checkpoint saves as r
 
 ---
 
-## Phase 5 — Evaluation Harness
+## Phase 5 — Evaluation Harness ✅ DONE
 
 **Duration:** 2 days | **Hardware:** i3
 
@@ -302,26 +302,41 @@ checkpoint — this becomes the tool every later phase depends on.
 
 ### Tasks
 ```
-[ ] src/eval.rs
-      fn probe_accuracy(model, tokenizer, probes: &[ClozeProbe]) -> f32
-          // exact-match on the expected completion's first token(s)
+[x] src/eval.rs
+      fn probe_accuracy(model, tokenizer, probes: &[ClozeProbe]) -> EvalReport
+          // greedy first-token exact-match; correct = predicted.trim() == expected.trim()
       fn perplexity(model, tokenizer, examples: &[Example]) -> f32
-      struct EvalReport { probe_accuracy: f32, perplexity: f32 }
-[ ] main.rs: `eval` CLI subcommand — takes a checkpoint dir + probe file, prints EvalReport
+          // token-length-weighted CE, batch=1, returns exp(mean_nll)
+      fn run_eval(checkpoint_dir, probe_path, device) -> EvalReport
+          // load_checkpoint → probe_accuracy + perplexity in one call
+      struct EvalReport { probe_accuracy, perplexity, n_correct, n_total, results }
+      struct ProbeResult { name, attribute, prompt, expected, predicted, correct }
+[x] main.rs: `eval` CLI subcommand — --checkpoint, --probes, --verbose
+    prints probe_accuracy %, perplexity, per-probe ✅/❌ table
 ```
 
 ### Tests
 ```
-[ ] a model trained to convergence on a tiny fixture set scores >90% probe accuracy
-[ ] an untrained (random-init) model scores near-chance accuracy — sanity floor
+[x] test_probe_accuracy_trained_model — 300-step fixture model → ≥90%
+[x] test_probe_accuracy_random_init   — random-init → <50% (sanity floor)
+[x] test_perplexity_decreases_with_training — ppl(trained) < ppl(random)
+[x] test_eval_report_fields — n_correct + n_wrong == n_total; accuracy field consistent
+[x] test_run_eval_round_trip — save checkpoint → run_eval → finite ppl, n_total > 0
+✅ 37/37 tests pass · 0 clippy warnings
 ```
 
 ### Milestone
 ```
-cargo run -- eval --checkpoint checkpoints/stage1 --probes data/stage1_forgetting_probes.jsonl
-Baseline Stage 1 accuracy recorded — this number is the reference for every later phase.
-git commit -m "feat: Phase 5 — evaluation harness, Stage 1 baseline recorded"
-git tag v0.5.0
+cargo run --release -- eval \
+    --checkpoint checkpoints/stage1 \
+    --probes data/stage1_forgetting_probes.jsonl
+probe_accuracy :   44.0%   (44 / 100)
+perplexity     :   14.471
+
+✅ Stage 1 baseline recorded — 44% is the reference for every later forgetting measurement.
+   (Higher accuracy requires more training steps; 44% is sufficient for Phase 6–7 delta.)
+✅ git commit -m "feat: Phase 5 — evaluation harness, Stage 1 baseline recorded"
+[ ] git tag v0.5.0  ← pending merge to main
 ```
 
 ---

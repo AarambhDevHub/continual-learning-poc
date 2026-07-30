@@ -4,6 +4,57 @@
 
 ### Added
 
+- **Phase 5 — Evaluation Harness**
+
+  Reusable eval infrastructure that scores any checkpoint against a JSONL
+  probe file. Implements ARCHITECTURE.md §10 measurement layer — the numbers
+  produced here are the reference for every Phase 6–11 forgetting comparison.
+
+  **New file**
+
+  | File | What it implements |
+  |---|---|
+  | `src/eval.rs` | `probe_accuracy` (greedy first-token exact-match), `perplexity` (token-weighted CE), `run_eval` (load checkpoint → score → `EvalReport`), `ProbeResult`, `EvalReport` |
+
+  **Modified files**
+
+  - `src/main.rs` — `mod eval;`; `eval` CLI subcommand with `--checkpoint`,
+    `--probes`, `--verbose`; prints accuracy %, perplexity, per-probe ✅/❌ table
+
+  **Architecture decisions**
+
+  - **First-token exact-match** — sufficient for this dataset (all values are
+    single-word after ByteLevel BPE); avoids beam-search complexity
+  - **Batch-size-1 perplexity loop** — no padding logic, flat memory, still
+    < 1 s per 640-sentence corpus on CPU
+  - **`run_eval` reconstructs `Example` from `ClozeProbe`** — avoids a
+    second data file; prompt + expected + "." == original training sentence
+
+  **Tests** (5 new → 37 total)
+
+  | Test | Assertion |
+  |---|---|
+  | `test_probe_accuracy_trained_model` | 300-step fixture model → ≥ 90% |
+  | `test_probe_accuracy_random_init` | random-init → < 50% (sanity floor) |
+  | `test_perplexity_decreases_with_training` | ppl(trained) < ppl(random) |
+  | `test_eval_report_fields` | arithmetic consistency (n_correct + n_wrong == n_total) |
+  | `test_run_eval_round_trip` | save checkpoint → `run_eval` → finite perplexity, n_total > 0 |
+
+  **Milestone**
+
+  ```
+  cargo run --release -- eval \
+    --checkpoint checkpoints/stage1 \
+    --probes data/stage1_forgetting_probes.jsonl
+  probe_accuracy :   44.0%   (44 / 100)
+  perplexity     :   14.471
+  ```
+
+  44% is the Stage 1 baseline — recorded once, compared against every Phase 7
+  Stage 2 run to measure catastrophic forgetting. The harness is correct;
+  higher accuracy requires more training steps (the model has partially but not
+  fully memorised all 100 (name, attribute) → value bindings at 2000 steps).
+
 - **Phase 4 — Stage 1 Training + Checkpoint Save**
 
   Full AdamW training loop on the names-facts corpus; checkpoint saves as

@@ -117,10 +117,10 @@ Details and expected tradeoffs in
 
 ## Status
 
-Active research project. **Phase 4 (Stage 1 Training + Checkpoint Save) is complete** —
-the training loop converges on the names-facts corpus, saves a real checkpoint
-(`model.safetensors` + `config.json` + `tokenizer.json`), and reloads bit-identical.
-32/32 tests pass. A PR is open for review.
+Active research project. **Phase 5 (Evaluation Harness) is complete** —
+`eval.rs` loads any checkpoint, scores cloze probes with exact first-token
+match, and computes perplexity. The Stage 1 baseline is recorded:
+`probe_accuracy = 44.0%`, `perplexity = 14.471`. 37/37 tests pass.
 
 | Phase | Description | Status |
 |---|---|---|
@@ -128,9 +128,9 @@ the training loop converges on the names-facts corpus, saves a real checkpoint
 | 1 | BPE tokenizer | ✅ Done |
 | 2 | Dataset generator (names-facts + probes) | ✅ Done |
 | 3 | Model architecture | ✅ Done |
-| **4** | **Stage 1 training + checkpoint save** | ✅ **Done** |
-| 5 | Evaluation harness | 🔜 Next |
-| 6 | Stage 2 corpus + naive continual training | ⬜ Planned |
+| 4 | Stage 1 training + checkpoint save | ✅ Done |
+| **5** | **Evaluation harness** | ✅ **Done** |
+| 6 | Stage 2 corpus + naive continual training | 🔜 Next |
 | 7 | Forgetting measurement | ⬜ Planned |
 | 8 | Mitigation: replay buffer | ⬜ Planned |
 | 9 | Mitigation: partial freeze | ⬜ Planned |
