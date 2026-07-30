@@ -1,6 +1,7 @@
 mod config;
 mod dataset;
 mod error;
+mod model;
 mod tokenizer;
 
 use std::path::PathBuf;
