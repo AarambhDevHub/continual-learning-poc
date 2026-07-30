@@ -2,6 +2,7 @@ mod checkpoint;
 mod config;
 mod dataset;
 mod error;
+mod eval;
 mod model;
 mod tokenizer;
 mod train;
@@ -113,6 +114,29 @@ enum Commands {
     ///   # Small model variant
     ///   continual-learning-poc train-stage1 --config small --steps 2000
     TrainStage1(TrainStage1Args),
+
+    /// Score any checkpoint against a probe file and report probe accuracy
+    /// + perplexity.
+    ///
+    /// This is the measurement instrument used by every later phase:
+    /// run once after Stage 1 to record the baseline, then again after
+    /// each Stage 2 variant to measure forgetting.
+    ///
+    /// Prerequisites — run these first:
+    ///
+    ///   continual-learning-poc generate-data
+    ///   continual-learning-poc train-stage1
+    ///
+    /// Examples:
+    ///
+    ///   # Stage 1 baseline (default paths)
+    ///   continual-learning-poc eval
+    ///
+    ///   # Custom checkpoint + probe file
+    ///   continual-learning-poc eval \
+    ///       --checkpoint checkpoints/stage2_naive \
+    ///       --probes data/stage1_forgetting_probes.jsonl
+    Eval(EvalArgs),
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +281,7 @@ fn main() {
     match cli.command {
         Commands::GenerateData(args) => cmd_generate_data(args),
         Commands::TrainStage1(args) => cmd_train_stage1(args),
+        Commands::Eval(args) => cmd_eval(args),
     }
 }
 
@@ -468,4 +493,138 @@ fn cmd_train_stage1(args: TrainStage1Args) {
         "  continual-learning-poc eval --checkpoint {}",
         args.checkpoint_dir.display()
     );
+}
+
+// ---------------------------------------------------------------------------
+// eval argument struct
+// ---------------------------------------------------------------------------
+
+#[derive(Args, Debug)]
+struct EvalArgs {
+    /// Checkpoint directory containing model.safetensors, config.json,
+    /// and tokenizer.json.
+    ///
+    /// Run `train-stage1` first if this directory is empty.
+    #[arg(
+        long,
+        default_value = "checkpoints/stage1",
+        value_name = "DIR",
+        help = "Checkpoint directory  [default: checkpoints/stage1]",
+        long_help = "Directory containing model.safetensors, config.json, tokenizer.json.\nRun `train-stage1` first if this directory is empty."
+    )]
+    checkpoint: PathBuf,
+
+    /// JSONL file of ClozeProbe entries to evaluate against.
+    ///
+    /// Defaults to the Stage 1 forgetting probes (the ones re-evaluated
+    /// after Stage 2 to measure catastrophic forgetting).
+    #[arg(
+        long,
+        default_value = "data/stage1_forgetting_probes.jsonl",
+        value_name = "FILE",
+        help = "Probe JSONL file  [default: data/stage1_forgetting_probes.jsonl]",
+        long_help = "JSONL file of ClozeProbe entries.\nDefaults to data/stage1_forgetting_probes.jsonl (the forgetting measurement probes)."
+    )]
+    probes: PathBuf,
+
+    /// Print per-probe detail (name, attribute, expected, predicted, ✅/❌).
+    ///
+    /// Omitted by default to keep output concise; add --verbose to see every
+    /// individual probe result.
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Print per-probe detail  [default: false]"
+    )]
+    verbose: bool,
+}
+
+// ---------------------------------------------------------------------------
+// cmd_eval
+// ---------------------------------------------------------------------------
+
+fn cmd_eval(args: EvalArgs) {
+    use candle_core::Device;
+
+    use crate::eval::run_eval;
+
+    // ------------------------------------------------------------------
+    // 1. Validate paths.
+    // ------------------------------------------------------------------
+    if !args.checkpoint.exists() {
+        eprintln!(
+            "Error: checkpoint not found at {}\n\
+             Run `continual-learning-poc train-stage1` first.",
+            args.checkpoint.display()
+        );
+        std::process::exit(1);
+    }
+    if !args.probes.exists() {
+        eprintln!(
+            "Error: probe file not found at {}\n\
+             Run `continual-learning-poc generate-data` first.",
+            args.probes.display()
+        );
+        std::process::exit(1);
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Run evaluation.
+    // ------------------------------------------------------------------
+    println!(
+        "\ncontinual-learning-poc — Evaluation\n\
+         =====================================\n\
+         checkpoint : {}\n\
+         probes     : {}\n",
+        args.checkpoint.display(),
+        args.probes.display(),
+    );
+
+    let report = run_eval(&args.checkpoint, &args.probes, &Device::Cpu).expect("evaluation failed");
+
+    // ------------------------------------------------------------------
+    // 3. Print summary.
+    // ------------------------------------------------------------------
+    println!("Evaluation Report");
+    println!("=================");
+    println!(
+        "probe_accuracy : {:>6.1}%   ({} / {})",
+        report.probe_accuracy * 100.0,
+        report.n_correct,
+        report.n_total,
+    );
+    if let Some(ppl) = report.perplexity {
+        println!("perplexity     : {:>8.3}", ppl);
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Optionally print per-probe detail.
+    // ------------------------------------------------------------------
+    if args.verbose {
+        println!("\nPer-probe detail:");
+        for r in &report.results {
+            let icon = if r.correct { "✅" } else { "❌" };
+            println!(
+                "  {icon}  {:<12}  {:<16}  expected={:?}  predicted={:?}",
+                r.name, r.attribute, r.expected, r.predicted
+            );
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 5. Hint for next step.
+    // ------------------------------------------------------------------
+    println!();
+    if report.probe_accuracy >= 0.85 {
+        println!(
+            "✅  Stage 1 baseline recorded: {:.1}% — ready for Phase 6 (Stage 2 training).",
+            report.probe_accuracy * 100.0
+        );
+    } else {
+        println!(
+            "⚠️  probe_accuracy {:.1}% is below 85%. Consider training more steps \
+             before moving to Phase 6.",
+            report.probe_accuracy * 100.0
+        );
+    }
 }
