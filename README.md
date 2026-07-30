@@ -75,14 +75,19 @@ laptop in well under 30 minutes per experiment.
 ```
 continual-learning-poc/
 ├── src/
-│   ├── model/          # tiny decoder-only transformer
-│   ├── dataset/        # synthetic names-facts + Stage 2 corpus generators
-│   ├── mitigation/      # replay, freeze, LoRA, EWC-lite
-│   ├── train.rs
-│   ├── eval.rs
-│   └── checkpoint.rs
-├── data/                # generated .jsonl corpora and probes
-└── checkpoints/         # saved model.safetensors + config.json + tokenizer.json
+│   ├── model/              # decoder-only transformer (Phase 3 ✅)
+│   │   ├── embedding.rs    #   TokenPositionEmbedding
+│   │   ├── attention.rs    #   CausalSelfAttention (MHA + causal mask)
+│   │   ├── ffn.rs          #   SwiGluFfn
+│   │   ├── block.rs        #   TransformerBlock (pre-norm + residual)
+│   │   └── transformer.rs  #   PocModel (full pipeline)
+│   ├── dataset/            # synthetic names-facts + Stage 2 corpus generators
+│   ├── mitigation/         # replay, freeze, LoRA, EWC-lite  (Phase 8–11)
+│   ├── train.rs            # (Phase 4)
+│   ├── eval.rs             # (Phase 5)
+│   └── checkpoint.rs       # (Phase 4)
+├── data/                   # generated .jsonl corpora and probes
+└── checkpoints/            # saved model.safetensors + config.json + tokenizer.json
 ```
 
 Full breakdown in [ARCHITECTURE.md](./ARCHITECTURE.md#4-project-structure--single-crate).
@@ -112,8 +117,27 @@ Details and expected tradeoffs in
 
 ## Status
 
-Early-stage research project. Follow [ROADMAP.md](./ROADMAP.md) for current phase
-progress — phases are checked off as they land on `main`.
+Active research project. **Phase 3 (Model Architecture) is complete** — the full
+decoder-only transformer forward pass runs on both `nano` and `small` configs, with
+27/27 tests passing and a [PR open for review](https://github.com/AarambhDevHub/continual-learning-poc/pull/3).
+
+| Phase | Description | Status |
+|---|---|---|
+| 0 | Project setup + core types | ✅ Done |
+| 1 | BPE tokenizer | ✅ Done |
+| 2 | Dataset generator (names-facts + probes) | ✅ Done |
+| **3** | **Model architecture** | ✅ **Done** |
+| 4 | Stage 1 training + checkpoint save | 🔜 Next |
+| 5 | Evaluation harness | ⬜ Planned |
+| 6 | Stage 2 corpus + naive continual training | ⬜ Planned |
+| 7 | Forgetting measurement | ⬜ Planned |
+| 8 | Mitigation: replay buffer | ⬜ Planned |
+| 9 | Mitigation: partial freeze | ⬜ Planned |
+| 10 | Mitigation: LoRA/DoRA adapter | ⬜ Planned |
+| 11 | Mitigation: EWC-lite (stretch) | ⬜ Planned |
+| 12 | Comparison report | ⬜ Planned |
+
+Follow [ROADMAP.md](./ROADMAP.md) for per-phase task checklists and milestones.
 
 ## Contributing
 

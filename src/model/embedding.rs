@@ -49,8 +49,7 @@ impl TokenPositionEmbedding {
     pub fn new(cfg: &ModelConfig, vb: VarBuilder) -> Result<Self> {
         let vb = vb.pp("embedding");
         let token_embed = embedding(cfg.vocab_size, cfg.n_embd, vb.pp("token_embed"))?;
-        let position_embed =
-            embedding(cfg.max_seq_len, cfg.n_embd, vb.pp("position_embed"))?;
+        let position_embed = embedding(cfg.max_seq_len, cfg.n_embd, vb.pp("position_embed"))?;
         Ok(Self {
             token_embed,
             position_embed,
@@ -81,8 +80,7 @@ impl TokenPositionEmbedding {
 
         // Build position indices [0, 1, …, T-1] on the same device as input.
         let device: &Device = token_ids.device();
-        let pos_ids =
-            Tensor::arange(0u32, seq_len as u32, device)?.to_dtype(DType::U32)?;
+        let pos_ids = Tensor::arange(0u32, seq_len as u32, device)?.to_dtype(DType::U32)?;
 
         // Position embedding lookup: [T] → [T, C] → [1, T, C].
         let pos_emb = self.position_embed.forward(&pos_ids)?.unsqueeze(0)?;

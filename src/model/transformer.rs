@@ -103,7 +103,11 @@ impl PocModel {
         let lm_head = if cfg.tie_embeddings {
             None
         } else {
-            Some(linear_no_bias(cfg.n_embd, cfg.vocab_size, vb.pp("lm_head"))?)
+            Some(linear_no_bias(
+                cfg.n_embd,
+                cfg.vocab_size,
+                vb.pp("lm_head"),
+            )?)
         };
 
         Ok(Self {
@@ -146,7 +150,7 @@ impl PocModel {
             let wt = w.t()?; // [C, vocab_size]
             let x_flat = x.reshape((batch * seq_len, n_embd))?; // [B*T, C]
             let logits_flat = x_flat.matmul(&wt)?; // [B*T, vocab_size]
-            logits_flat.reshape((batch, seq_len, w.dim(0)?))?  // [B, T, vocab_size]
+            logits_flat.reshape((batch, seq_len, w.dim(0)?))? // [B, T, vocab_size]
         } else {
             self.lm_head.as_ref().unwrap().forward(&x)?
         };
@@ -241,8 +245,7 @@ mod tests {
 
         // seq_b: token-ID 0 at positions 0-1, token-ID 1 at positions 2-7
         let prefix = Tensor::zeros((1usize, 2usize), DType::U32, &device)?;
-        let suffix =
-            Tensor::ones((1usize, seq - 2), DType::U32, &device)?;
+        let suffix = Tensor::ones((1usize, seq - 2), DType::U32, &device)?;
         let ids_b = Tensor::cat(&[&prefix, &suffix], 1)?;
 
         let logits_a = model.forward(&ids_a)?; // [1, seq, vocab]

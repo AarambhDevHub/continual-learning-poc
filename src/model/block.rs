@@ -15,8 +15,8 @@
 //! RMSNorm (ARCHITECTURE.md §5.3): `x / rms(x) * weight`, no bias, no
 //! mean-subtraction. `candle_nn::rms_norm` provides this directly.
 
-use candle_core::Tensor;
 use candle_core::Module;
+use candle_core::Tensor;
 use candle_nn::{rms_norm, RmsNorm, VarBuilder};
 
 use crate::config::ModelConfig;

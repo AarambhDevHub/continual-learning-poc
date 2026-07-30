@@ -4,6 +4,59 @@
 
 ### Added
 
+- **Phase 3 — Model Architecture** (`src/model/`)
+
+  Full decoder-only transformer forward pass: token IDs `[B, T]` in,
+  `[B, T, vocab_size]` logits out — working on both `nano` and `small` presets
+  with random weights. Implements ARCHITECTURE.md §5 end-to-end.
+
+  **New files**
+
+  | File | What it implements |
+  |---|---|
+  | `src/model/mod.rs` | Module declarations; re-exports `PocModel` |
+  | `src/model/embedding.rs` | `TokenPositionEmbedding` — token embed + learned absolute position embed, summed |
+  | `src/model/ffn.rs` | `SwiGluFfn` — `silu(x@Wgate) * (x@Wup) @ Wdown`, no bias on any projection |
+  | `src/model/attention.rs` | `CausalSelfAttention` — standard MHA + additive causal mask; no GQA |
+  | `src/model/block.rs` | `TransformerBlock` — pre-norm RMSNorm + residual for both attention and FFN sublayers |
+  | `src/model/transformer.rs` | `PocModel` — full pipeline + `PocModel::random_init` test helper |
+
+  **Modified files**
+
+  - `src/main.rs` — added `mod model;` declaration
+
+  **Architecture decisions**
+
+  - **No GQA, no RoPE** — standard MHA + learned absolute position embeddings
+    (ARCHITECTURE.md §5.2, §5.4). Fewer moving parts means a cleaner forgetting
+    signal at Phase 7.
+  - **Weight tying** (`tie_embeddings = true` by default) — LM head reuses the
+    token embedding weight via reshape+matmul:
+    `x[B,T,C] → [B*T,C] @ embed_weight^T[C,V] → reshape [B,T,V]`.
+    No separate `lm_head.weight` tensor is allocated.
+  - **Causal mask** — additive `−∞` upper-triangle mask built inside `forward`
+    from `x.device()` so it always lives on the correct device. Explicitly
+    `.expand((B, n_head, T, T))`-ed before adding — candle's `+` does not
+    auto-broadcast.
+  - **`candle` note** — `RmsNorm::forward` requires `use candle_core::Module`
+    in scope; broadcasting needs explicit `.expand()`, not just `.unsqueeze()`.
+
+  **Tests (27 / 27 pass, 0 clippy warnings)**
+
+  | Test | Verifies |
+  |---|---|
+  | `test_forward_shape_nano` | `[2,16] → [2,16,2000]` |
+  | `test_forward_shape_small` | `[1,32] → [1,32,4000]` |
+  | `test_causal_mask_end_to_end` | logits at pos 0–1 unchanged when only pos 2+ tokens differ |
+  | `test_no_nan_inf_nano` | no NaN/Inf on non-trivial token IDs, nano |
+  | `test_no_nan_inf_small` | no NaN/Inf on non-trivial token IDs, small |
+  | `test_weight_tying_enabled_by_default` | `nano` preset has `tie_embeddings = true` |
+  | `test_causal_mask_isolation` | attention-level causal mask isolation |
+  | + 20 prior Phase 0–2 tests | all still passing |
+
+  All CI jobs pass locally: `cargo fmt --check`, `cargo check --all-targets`,
+  `cargo clippy -D warnings`, `cargo test`, `cargo build --release`, CLI smoke.
+
 - **CLI — clap 4.6.4 derive-based interface** (`src/main.rs`)
   - Full `clap` derive CLI replaces the manual `env::args` dispatch.
   - Top-level `--help` shows the full 12-phase project roadmap with phase status.

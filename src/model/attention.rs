@@ -129,7 +129,7 @@ impl CausalSelfAttention {
         //    Build [1, 1, T, T] mask, then expand to [B, n_head, T, T].
         // ----------------------------------------------------------------
         let mask = causal_mask(seq_len, device)?; // [1, 1, T, T]
-        // Expand to match scores shape exactly before adding.
+                                                  // Expand to match scores shape exactly before adding.
         let mask = mask.expand((batch, self.n_head, seq_len, seq_len))?;
         let scores = (scores + mask)?; // [B, n_head, T, T]
 
@@ -181,8 +181,7 @@ fn causal_mask(seq_len: usize, device: &Device) -> Result<Tensor> {
         })
         .collect();
 
-    let mask = Tensor::from_vec(mask_data, (seq_len, seq_len), device)?
-        .to_dtype(DType::F32)?;
+    let mask = Tensor::from_vec(mask_data, (seq_len, seq_len), device)?.to_dtype(DType::F32)?;
 
     // Reshape to [1, 1, T, T] so it broadcasts over [B, n_head, T, T]
     Ok(mask.unsqueeze(0)?.unsqueeze(0)?)
