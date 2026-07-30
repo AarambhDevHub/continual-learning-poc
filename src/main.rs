@@ -1,8 +1,10 @@
+mod checkpoint;
 mod config;
 mod dataset;
 mod error;
 mod model;
 mod tokenizer;
+mod train;
 
 use std::path::PathBuf;
 
@@ -43,7 +45,7 @@ Phases:
   Phase 0   Project setup + core types            ✅ done
   Phase 1   BPE tokenizer (train / load / encode) ✅ done
   Phase 2   Dataset generator (names-facts + probes) ✅ done
-  Phase 3   Model architecture (decoder transformer)
+  Phase 3   Model architecture (decoder transformer) ✅ done
   Phase 4   Stage 1 training + checkpoint save
   Phase 5   Evaluation harness
   Phase 6   Stage 2 corpus + naïve continual training
@@ -92,6 +94,25 @@ enum Commands {
     ///   # Write to a custom directory
     ///   continual-learning-poc generate-data --output-dir /tmp/mydata
     GenerateData(GenerateDataArgs),
+
+    /// Train a decoder-only transformer on the Stage 1 names-facts corpus
+    /// and save a real checkpoint (model.safetensors + config.json + tokenizer.json).
+    ///
+    /// Prerequisites — run these first:
+    ///
+    ///   continual-learning-poc generate-data
+    ///
+    /// Examples:
+    ///
+    ///   # Default: nano config, 2000 steps, writes to checkpoints/stage1/
+    ///   continual-learning-poc train-stage1
+    ///
+    ///   # Faster smoke-test run
+    ///   continual-learning-poc train-stage1 --config nano --steps 200
+    ///
+    ///   # Small model variant
+    ///   continual-learning-poc train-stage1 --config small --steps 2000
+    TrainStage1(TrainStage1Args),
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +192,62 @@ struct GenerateDataArgs {
 }
 
 // ---------------------------------------------------------------------------
+// train-stage1 argument struct
+// ---------------------------------------------------------------------------
+
+#[derive(Args, Debug)]
+struct TrainStage1Args {
+    /// Model size preset: `nano` (~1.5 M params) or `small` (~7.4 M params).
+    ///
+    /// `nano` trains in 5–15 minutes on a CPU i3. Use `small` to test
+    /// whether forgetting severity changes with model size.
+    #[arg(
+        long,
+        default_value = "nano",
+        value_name = "PRESET",
+        help = "Model preset: nano | small  [default: nano]",
+        long_help = "Model size preset.\n  nano  — 4 layers, 128 embd, ≈1.5 M params, trains in 5–15 min on i3.\n  small — 6 layers, 256 embd, ≈7.4 M params, trains in 15–40 min on i3."
+    )]
+    config: String,
+
+    /// Override the number of gradient-update steps.
+    ///
+    /// Defaults to the `TrainConfig` default (2 000). Set lower (e.g. 200)
+    /// for a quick smoke test.
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Total gradient-update steps  [default: 2000]",
+        long_help = "Number of AdamW gradient-update steps.\nDefaults to 2000 (enough to converge on the synthetic corpus).\nSet to 200–500 for a quick smoke test."
+    )]
+    steps: Option<usize>,
+
+    /// Directory containing `stage1_names_facts.jsonl`.
+    ///
+    /// Run `generate-data` first if this directory is empty.
+    #[arg(
+        long,
+        default_value = "data",
+        value_name = "DIR",
+        help = "Directory containing stage1_names_facts.jsonl  [default: data]",
+        long_help = "Directory that contains stage1_names_facts.jsonl.\nRun `generate-data` first if you haven’t already."
+    )]
+    data_dir: PathBuf,
+
+    /// Directory where the checkpoint files will be written.
+    ///
+    /// Created automatically if it does not exist.
+    #[arg(
+        long,
+        default_value = "checkpoints/stage1",
+        value_name = "DIR",
+        help = "Checkpoint output directory  [default: checkpoints/stage1]",
+        long_help = "Directory to write model.safetensors, config.json, tokenizer.json.\nCreated automatically if it does not exist."
+    )]
+    checkpoint_dir: PathBuf,
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
@@ -179,6 +256,7 @@ fn main() {
 
     match cli.command {
         Commands::GenerateData(args) => cmd_generate_data(args),
+        Commands::TrainStage1(args) => cmd_train_stage1(args),
     }
 }
 
@@ -234,5 +312,145 @@ fn cmd_generate_data(args: GenerateDataArgs) {
     println!(
         "Tip: re-evaluate {} after Stage 2 training to measure forgetting.",
         fp_path.display()
+    );
+}
+
+fn cmd_train_stage1(args: TrainStage1Args) {
+    use std::io::Write;
+
+    use crate::checkpoint::save_checkpoint;
+    use crate::config::TrainConfig;
+    use crate::tokenizer::BpeTokenizer;
+    use crate::train::train_stage1;
+
+    // ------------------------------------------------------------------
+    // 1. Resolve corpus path and check it exists.
+    // ------------------------------------------------------------------
+    let corpus_path = args.data_dir.join("stage1_names_facts.jsonl");
+    if !corpus_path.exists() {
+        eprintln!(
+            "Error: corpus not found at {}\n\
+             Run `continual-learning-poc generate-data` first.",
+            corpus_path.display()
+        );
+        std::process::exit(1);
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Select model config preset.
+    // ------------------------------------------------------------------
+    let model_cfg = match args.config.as_str() {
+        "nano" => crate::config::ModelConfig::nano(),
+        "small" => crate::config::ModelConfig::small(),
+        other => {
+            eprintln!("Error: unknown config preset '{other}'. Choose 'nano' or 'small'.");
+            std::process::exit(1);
+        }
+    };
+
+    // ------------------------------------------------------------------
+    // 3. Build TrainConfig (override steps if provided).
+    // ------------------------------------------------------------------
+    let mut train_cfg = TrainConfig {
+        checkpoint_dir: args.checkpoint_dir.to_string_lossy().into_owned(),
+        ..TrainConfig::default()
+    };
+    if let Some(steps) = args.steps {
+        train_cfg.max_steps = steps;
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Train a BPE tokenizer on the corpus.
+    //    We need a plain-text version of the corpus (one sentence per line)
+    //    because BpeTokenizer::train takes a text file, not a JSONL file.
+    // ------------------------------------------------------------------
+    println!(
+        "\ncontinual-learning-poc — Stage 1 Training\n\
+         ==========================================\n\
+         config         : {}\n\
+         steps          : {}\n\
+         batch_size     : {}\n\
+         lr             : {}\n\
+         warmup_steps   : {}\n\
+         corpus         : {}\n\
+         checkpoint_dir : {}\n",
+        args.config,
+        train_cfg.max_steps,
+        train_cfg.batch_size,
+        train_cfg.lr,
+        train_cfg.warmup_steps,
+        corpus_path.display(),
+        args.checkpoint_dir.display(),
+    );
+
+    // Write corpus text to a temp file for tokenizer training.
+    let tmp_dir = std::env::temp_dir().join("clpoc_main_tok");
+    std::fs::create_dir_all(&tmp_dir).expect("failed to create temp dir");
+    let txt_path = tmp_dir.join("corpus.txt");
+    {
+        let examples: Vec<dataset::names_facts::Example> =
+            dataset::names_facts::read_jsonl(&corpus_path).expect("failed to read corpus JSONL");
+        let mut f = std::fs::File::create(&txt_path).expect("failed to create temp corpus.txt");
+        for ex in &examples {
+            writeln!(f, "{}", ex.text).expect("write failed");
+        }
+    }
+
+    println!("Building tokenizer (vocab_size={}) …", model_cfg.vocab_size);
+    let tokenizer =
+        BpeTokenizer::train(&txt_path, model_cfg.vocab_size).expect("tokenizer training failed");
+    println!(
+        "  Tokenizer ready  (vocab_size={})\n",
+        tokenizer.vocab_size()
+    );
+
+    // ------------------------------------------------------------------
+    // 5. Run Stage 1 training loop.
+    // ------------------------------------------------------------------
+    println!("Starting training …");
+    let (trainer, losses) =
+        train_stage1(&corpus_path, &tokenizer, &model_cfg, &train_cfg).expect("training failed");
+
+    // ------------------------------------------------------------------
+    // 6. Print loss curve summary.
+    // ------------------------------------------------------------------
+    let n = losses.len();
+    if n > 0 {
+        let first = losses[0];
+        let last = losses[n - 1];
+        let window = (n / 10).max(1);
+        let smooth_last: f32 =
+            losses[n.saturating_sub(window)..].iter().sum::<f32>() / window as f32;
+        println!(
+            "\nLoss summary:\n\
+               first step : {first:.4}\n\
+               last step  : {last:.4}\n\
+               smooth-10% : {smooth_last:.4}"
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // 7. Save checkpoint.
+    // ------------------------------------------------------------------
+    println!("\nSaving checkpoint to {} …", args.checkpoint_dir.display());
+    save_checkpoint(
+        &trainer.vm,
+        &trainer.model_cfg,
+        &tokenizer,
+        &args.checkpoint_dir,
+    )
+    .expect("checkpoint save failed");
+
+    // Print file sizes.
+    for name in &["model.safetensors", "config.json", "tokenizer.json"] {
+        let p = args.checkpoint_dir.join(name);
+        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        println!("  {:>22}  {:>8} bytes", name, size);
+    }
+
+    println!("\nDone. Reload with:");
+    println!(
+        "  continual-learning-poc eval --checkpoint {}",
+        args.checkpoint_dir.display()
     );
 }
