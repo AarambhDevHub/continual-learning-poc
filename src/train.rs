@@ -163,7 +163,9 @@ impl Trainer {
 
     /// Compute the learning rate for the current step with linear warm-up.
     ///
-    /// - Steps 0..warmup_steps: ramp linearly from 0 to `cfg.lr`.
+    /// - Steps 0..warmup_steps: ramp linearly from `lr / warmup_steps` up to `cfg.lr`.
+    ///   (Step 0 uses `lr / warmup_steps`, not exactly 0, so the first gradient
+    ///   step still produces a meaningful update.)
     /// - Steps warmup_steps..: constant at `cfg.lr`.
     fn warmup_lr(&self) -> f64 {
         if self.cfg.warmup_steps == 0 {
@@ -292,6 +294,22 @@ pub fn train_stage1(
     train_cfg: &TrainConfig,
 ) -> Result<(Trainer, Vec<f32>)> {
     let device = Device::Cpu;
+
+    // Clone so we can clamp warmup_steps without mutating the caller's config.
+    let mut train_cfg = train_cfg.clone();
+
+    // Clamp warmup_steps so it never exceeds max_steps / 2 — otherwise the
+    // entire run is warmup and the model never trains at peak LR. This is
+    // especially important when `--steps` is overridden on the CLI (e.g.
+    // `--steps 200` with the default `warmup_steps = 200`).
+    if train_cfg.max_steps > 1 && train_cfg.warmup_steps > train_cfg.max_steps / 2 {
+        let clamped = (train_cfg.max_steps / 2).max(1);
+        println!(
+            "  Note: clamped warmup_steps {} → {} (max_steps/2) so the run reaches peak LR.",
+            train_cfg.warmup_steps, clamped,
+        );
+        train_cfg.warmup_steps = clamped;
+    }
 
     // Load and encode the training corpus.
     println!("  Loading corpus from {} …", corpus_path.display());

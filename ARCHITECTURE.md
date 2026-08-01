@@ -456,10 +456,16 @@ are available as a fallback — but the project's design goal is to not need the
 batch_size       = 8
 grad_accum_steps = 1
 max_seq_len      = 64
-learning_rate    = 3e-3
+learning_rate    = 5e-3
 max_steps        = 2000
-warmup_steps     = 100
+warmup_steps     = 200
 device           = "cpu"
 dtype            = "f32"
 eval_steps       = 200
 ```
+
+> **Note:** `learning_rate` and `warmup_steps` differ from the original draft
+> of this section. The actual BPE tokenizer produces ~669 tokens (not 2 000)
+> on the 640-sentence corpus, so the effective model is smaller and absorbs a
+> larger LR without instability; `warmup_steps = 200` gives a smoother ramp
+> (10% of `max_steps`). These values are the `TrainConfig::default()`.

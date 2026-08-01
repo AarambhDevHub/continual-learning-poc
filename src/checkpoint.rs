@@ -148,6 +148,11 @@ pub fn load_checkpoint(
     //    `from_mmaped_safetensors` is the candle pattern for loading weights
     //    from disk for inference — it does NOT require a pre-existing VarMap.
     let weights_path = dir.join("model.safetensors");
+    // SAFETY: `from_mmaped_safetensors` memory-maps the file for read-only
+    // access. This is safe in this project because checkpoint files are
+    // written once by `save_checkpoint` and then only read; no external
+    // process mutates them concurrently during inference. The mmap is backed
+    // by a file on local disk inside the checkpoint directory.
     let vb = unsafe {
         VarBuilder::from_mmaped_safetensors(&[weights_path], DType::F32, device)
             .map_err(|e| PocError::Checkpoint(format!("safetensors load failed: {e}")))?
