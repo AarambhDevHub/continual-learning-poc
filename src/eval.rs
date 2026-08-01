@@ -185,6 +185,16 @@ pub fn probe_accuracy(
 /// complexity. On a 640-example corpus with the nano model this takes
 /// well under 1 second on CPU.
 ///
+/// # Arguments
+///
+/// - `model`       — the model to evaluate (already loaded, weights frozen)
+/// - `tokenizer`   — the BPE tokenizer matching the model's vocabulary
+/// - `examples`    — sentences to score
+/// - `max_seq_len` — the model's configured max sequence length; each encoded
+///   sentence is truncated to this length so the position-embedding lookup
+///   never overflows
+/// - `device`      — compute device (always `Device::Cpu` in this project)
+///
 /// # Returns
 ///
 /// `exp(total_nll / total_tokens)` — lower is better.
@@ -194,19 +204,18 @@ pub fn perplexity(
     model: &PocModel,
     tokenizer: &BpeTokenizer,
     examples: &[Example],
+    max_seq_len: usize,
     device: &Device,
 ) -> Result<f32> {
-    // Use the model's configured max_seq_len if available; fall back to 512.
-    const MAX_SEQ: usize = 512;
-
     let mut total_nll: f64 = 0.0;
     let mut total_tokens: usize = 0;
 
     for ex in examples {
-        // Encode: [BOS] + tokens, truncated to MAX_SEQ
+        // Encode: [BOS] + tokens, truncated to the model's max_seq_len so the
+        // position-embedding lookup never overflows.
         let mut ids = vec![BOS_ID];
         ids.extend(tokenizer.encode(&ex.text)?);
-        ids.truncate(MAX_SEQ);
+        ids.truncate(max_seq_len);
 
         let t = ids.len();
         if t < 2 {
@@ -297,7 +306,7 @@ pub fn run_eval(checkpoint_dir: &Path, probe_path: &Path, device: &Device) -> Re
         })
         .collect();
 
-    let ppl = perplexity(&model, &tokenizer, &examples, device)?;
+    let ppl = perplexity(&model, &tokenizer, &examples, cfg.max_seq_len, device)?;
     report.perplexity = Some(ppl);
 
     Ok(report)
@@ -516,11 +525,23 @@ mod tests {
         let mut model_cfg = ModelConfig::nano();
         model_cfg.vocab_size = tok.vocab_size();
         let random_model = PocModel::random_init(&model_cfg)?;
-        let ppl_random = perplexity(&random_model, &tok, &examples, &device)?;
+        let ppl_random = perplexity(
+            &random_model,
+            &tok,
+            &examples,
+            model_cfg.max_seq_len,
+            &device,
+        )?;
 
         // Trained model perplexity.
         let (trained_model, tok2, _dir2) = train_fixture_model("ppl_trained", 200);
-        let ppl_trained = perplexity(&trained_model, &tok2, &examples, &device)?;
+        let ppl_trained = perplexity(
+            &trained_model,
+            &tok2,
+            &examples,
+            model_cfg.max_seq_len,
+            &device,
+        )?;
 
         assert!(
             ppl_trained < ppl_random,

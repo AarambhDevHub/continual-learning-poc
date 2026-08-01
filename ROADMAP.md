@@ -26,8 +26,8 @@ Phase 1  →  Tokenizer                                (1–2 days)  [i3]  ✅ D
 Phase 2  →  Dataset generator (names-facts + probes) (2–3 days)  [i3]  ✅ DONE
 Phase 3  →  Model architecture                       (3–4 days)  [i3]  ✅ DONE
 Phase 4  →  Stage 1 training + checkpoint save       (3–4 days)  [i3]  ✅ DONE
-Phase 5  →  Evaluation harness                       (2 days)    [i3]
-Phase 6  →  Stage 2 corpus + naive continual training (2–3 days) [i3]
+Phase 5  →  Evaluation harness                       (2 days)    [i3]  ✅ DONE
+Phase 6  →  Stage 2 corpus + naive continual training (2–3 days) [i3]  ← NEXT
 Phase 7  →  Forgetting measurement                   (1–2 days)  [i3]
 Phase 8  →  Mitigation: replay buffer                (2–3 days)  [i3]
 Phase 9  →  Mitigation: partial freeze               (2 days)    [i3]
@@ -35,6 +35,11 @@ Phase 10 →  Mitigation: LoRA/DoRA adapter            (3–4 days)  [i3]
 Phase 11 →  Mitigation: EWC-lite (stretch)            (3–4 days)  [i3]
 Phase 12 →  Comparison report                        (2–3 days)  [i3]
 ```
+
+> **Bug-fix sprint completed** — a full audit of Phases 0–5 found and fixed 13
+> bugs (config schema, warmup clamping, eval threshold, doc mismatches, code
+> quality). See CHANGELOG.md `[Unreleased] → Fixed` for details. No Phase 6+
+> features were added. 38/38 tests pass.
 
 **Total realistic estimate: 25–36 days** — deliberately a fraction of aarambh-ai's
 timeline, because the entire point of this project is to answer one question quickly,

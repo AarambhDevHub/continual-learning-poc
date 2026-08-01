@@ -19,18 +19,27 @@
 //!
 //! # Checkpoint JSON schema
 //!
+//! Matches ARCHITECTURE.md §7 (HuggingFace-style field names):
+//!
 //! ```json
 //! {
+//!   "architecture": "continual-learning-poc-decoder",
 //!   "n_layer": 4,
 //!   "n_embd": 128,
 //!   "n_head": 4,
 //!   "ffn_dim": 512,
 //!   "vocab_size": 2000,
-//!   "max_seq_len": 64,
+//!   "max_position_embeddings": 64,
 //!   "norm_eps": 1e-5,
 //!   "tie_embeddings": true
 //! }
 //! ```
+//!
+//! The Rust field is named `max_seq_len` but is serialised as
+//! `max_position_embeddings` (via `#[serde(rename = ...)]`) to match the
+//! HuggingFace convention. The `architecture` field is informational metadata
+//! that identifies the model family; it defaults to
+//! `"continual-learning-poc-decoder"` so old configs without it still load.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -52,9 +61,24 @@ use crate::error::Result;
 ///
 /// `n_embd` must be divisible by `n_head`. The training pipeline validates this
 /// before constructing any tensors.
+/// Default value for the `architecture` field — identifies the model family
+/// in `config.json` (ARCHITECTURE.md §7). Used via `#[serde(default = ...)]`
+/// so checkpoints saved before this field existed still load cleanly.
+fn default_architecture() -> String {
+    "continual-learning-poc-decoder".to_string()
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ModelConfig {
+    /// Architecture identifier written to `config.json` (HuggingFace-style).
+    ///
+    /// Always `"continual-learning-poc-decoder"` for this project. Present in
+    /// every saved checkpoint so tooling can identify the model family.
+    /// Defaults to the same value when loading a config that omits it.
+    #[serde(default = "default_architecture")]
+    pub architecture: String,
+
     /// Number of transformer blocks (depth of the network).
     ///
     /// `nano` = 4, `small` = 6.
@@ -87,6 +111,10 @@ pub struct ModelConfig {
     ///
     /// Determines the size of the position-embedding table and the causal mask.
     /// `nano` = 64, `small` = 128. Sequences longer than this are truncated.
+    ///
+    /// Serialised as `max_position_embeddings` in `config.json` to match the
+    /// HuggingFace convention (ARCHITECTURE.md §7).
+    #[serde(rename = "max_position_embeddings")]
     pub max_seq_len: usize,
 
     /// Epsilon added to the denominator in RMSNorm for numerical stability.
@@ -124,6 +152,7 @@ impl ModelConfig {
     /// | `tie_embeddings` | true |
     pub fn nano() -> Self {
         Self {
+            architecture: default_architecture(),
             n_layer: 4,
             n_embd: 128,
             n_head: 4,
@@ -152,6 +181,7 @@ impl ModelConfig {
     /// | `tie_embeddings` | true |
     pub fn small() -> Self {
         Self {
+            architecture: default_architecture(),
             n_layer: 6,
             n_embd: 256,
             n_head: 8,
@@ -224,10 +254,10 @@ impl ModelConfig {
 ///
 /// | Field | Default | Rationale |
 /// |---|---|---|
-/// | `lr` | `3e-3` | Mildly aggressive for tiny models on CPU |
+/// | `lr` | `5e-3` | Aggressive enough for the tiny effective vocab (~669 BPE tokens) to converge fast on CPU |
 /// | `batch_size` | `8` | Fits in RAM on an i3; adjust down if OOM |
 /// | `max_steps` | `2 000` | Enough to converge on synthetic data |
-/// | `warmup_steps` | `100` | 5% of `max_steps`; linear LR warm-up |
+/// | `warmup_steps` | `200` | 10% of `max_steps`; linear LR warm-up |
 /// | `eval_steps` | `200` | Evaluate probe accuracy every 200 steps |
 /// | `checkpoint_dir` | `"checkpoints/stage1"` | Where weights + config land |
 #[allow(dead_code)]
@@ -278,10 +308,12 @@ pub struct TrainConfig {
 /// Constructs a [`TrainConfig`] with sensible defaults for the `nano` preset
 /// on a CPU-only machine (i3, 8 GB RAM).
 ///
-/// LR is set to `5e-3` rather than the `3e-3` stated in ARCHITECTURE.md §14
-/// because the actual BPE tokenizer produces ~669 tokens (not 2 000) on the
-/// 640-sentence corpus, so the effective model is much smaller and can absorb
-/// a larger learning rate without instability.
+/// LR is set to `5e-3` (rather than the `3e-3` in the original ARCHITECTURE.md
+/// §14 draft) because the actual BPE tokenizer produces ~669 tokens (not 2 000)
+/// on the 640-sentence corpus, so the effective model is much smaller and can
+/// absorb a larger learning rate without instability. `warmup_steps` is `200`
+/// (10% of `max_steps`) for a smooth ramp. Both values are reflected in the
+/// updated ARCHITECTURE.md §14 recommended config.
 impl Default for TrainConfig {
     fn default() -> Self {
         Self {
@@ -308,6 +340,7 @@ mod tests {
     #[test]
     fn test_nano_values() {
         let cfg = ModelConfig::nano();
+        assert_eq!(cfg.architecture, "continual-learning-poc-decoder");
         assert_eq!(cfg.n_layer, 4);
         assert_eq!(cfg.n_embd, 128);
         assert_eq!(cfg.n_head, 4);
@@ -323,6 +356,7 @@ mod tests {
     #[test]
     fn test_small_values() {
         let cfg = ModelConfig::small();
+        assert_eq!(cfg.architecture, "continual-learning-poc-decoder");
         assert_eq!(cfg.n_layer, 6);
         assert_eq!(cfg.n_embd, 256);
         assert_eq!(cfg.n_head, 8);
@@ -331,6 +365,37 @@ mod tests {
         assert_eq!(cfg.max_seq_len, 128);
         assert_eq!(cfg.norm_eps, 1e-5);
         assert!(cfg.tie_embeddings);
+    }
+
+    /// Verify that the JSON key for `max_seq_len` is `max_position_embeddings`
+    /// (HuggingFace convention, ARCHITECTURE.md §7) and that `architecture` is
+    /// present — guards against accidental schema regressions.
+    #[test]
+    fn test_config_json_field_names() -> Result<()> {
+        let dir = std::env::temp_dir().join("continual_learning_test_fieldnames");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("config.json");
+        ModelConfig::nano().save_json(&path)?;
+        let raw = std::fs::read_to_string(&path)?;
+        assert!(
+            raw.contains("\"max_position_embeddings\""),
+            "config.json must use the HF field name 'max_position_embeddings'",
+        );
+        assert!(
+            raw.contains("\"architecture\""),
+            "config.json must include the 'architecture' field",
+        );
+        assert!(
+            raw.contains("continual-learning-poc-decoder"),
+            "architecture value must be 'continual-learning-poc-decoder'",
+        );
+        // The Rust field name must NOT appear in the JSON.
+        assert!(
+            !raw.contains("\"max_seq_len\""),
+            "config.json must not use the Rust field name 'max_seq_len'",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     /// Round-trip: `save_json` then `from_json` must produce an identical struct.

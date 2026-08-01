@@ -69,11 +69,12 @@ impl TokenPositionEmbedding {
     /// Float tensor of shape `[batch, seq_len, n_embd]`.
     pub fn forward(&self, token_ids: &Tensor) -> Result<Tensor> {
         let (_batch, seq_len) = token_ids.dims2()?;
-        assert!(
-            seq_len <= self.max_seq_len,
-            "seq_len {seq_len} exceeds max_seq_len {}",
-            self.max_seq_len
-        );
+        if seq_len > self.max_seq_len {
+            return Err(crate::error::PocError::Config(format!(
+                "seq_len {seq_len} exceeds max_seq_len {} — truncate the input before the forward pass",
+                self.max_seq_len
+            )));
+        }
 
         // Token embedding lookup: [B, T] → [B, T, C]
         let tok_emb = self.token_embed.forward(token_ids)?;

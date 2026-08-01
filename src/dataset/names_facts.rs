@@ -299,7 +299,10 @@ pub fn split_train_probe(
     keys.shuffle(&mut rng);
 
     let n_probe_keys = ((keys.len() as f32) * probe_fraction).round() as usize;
-    let probe_keys: HashSet<(String, String)> = keys.into_iter().rev().take(n_probe_keys).collect();
+    // `keys` is already shuffled, so taking the first `n_probe_keys` gives a
+    // random probe subset. (A prior version used `.rev().take()` which was
+    // functionally identical but needlessly confusing.)
+    let probe_keys: HashSet<(String, String)> = keys.into_iter().take(n_probe_keys).collect();
 
     let mut train = Vec::new();
     let mut probe = Vec::new();

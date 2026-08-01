@@ -48,22 +48,19 @@ cargo build --release
 ```
 
 ```bash
+# Step 0 — generate the synthetic Stage 1 dataset (names-facts corpus + probes)
+cargo run --release -- generate-data
+
 # Stage 1 — train from scratch on the names-facts corpus, save a real checkpoint
 cargo run --release -- train-stage1 --config nano --steps 2000
 
 # Baseline eval — record Stage 1 probe accuracy before any continual training
 cargo run --release -- eval --checkpoint checkpoints/stage1 \
     --probes data/stage1_forgetting_probes.jsonl
-
-# Stage 2 — warm-start from Stage 1, continue training on a disjoint corpus
-cargo run --release -- train-stage2 --strategy naive --steps 1000
-
-# Forgetting report — Stage 1 retention vs. Stage 2 acquisition
-cargo run --release -- report --checkpoint checkpoints/stage2_naive
-
-# Compare every mitigation strategy tried so far
-cargo run --release -- report --all
 ```
+
+> **Stage 2 commands** (`train-stage2`, `report`) are planned for Phase 6+ and
+> are not yet implemented. See [ROADMAP.md](./ROADMAP.md) for the build plan.
 
 No GPU required — the whole loop is sized to run comfortably on an 8 GB CPU-only
 laptop in well under 30 minutes per experiment.
@@ -81,14 +78,16 @@ continual-learning-poc/
 │   │   ├── ffn.rs          #   SwiGluFfn
 │   │   ├── block.rs        #   TransformerBlock (pre-norm + residual)
 │   │   └── transformer.rs  #   PocModel (full pipeline)
-│   ├── dataset/            # synthetic names-facts + Stage 2 corpus generators
-│   ├── mitigation/         # replay, freeze, LoRA, EWC-lite  (Phase 8–11)
+│   ├── dataset/            # synthetic names-facts corpus + probe generator (Phase 2 ✅)
 │   ├── train.rs            # AdamW training loop + Trainer struct (Phase 4 ✅)
-│   ├── eval.rs             # (Phase 5)
+│   ├── eval.rs             # probe accuracy + perplexity harness (Phase 5 ✅)
 │   └── checkpoint.rs       # save/load .safetensors + config + tokenizer (Phase 4 ✅)
-├── data/                   # generated .jsonl corpora and probes
-└── checkpoints/            # saved model.safetensors + config.json + tokenizer.json
+├── data/                   # generated .jsonl corpora and probes (gitignored)
+└── checkpoints/            # saved model.safetensors + config.json + tokenizer.json (gitignored)
 ```
+
+> The `mitigation/` directory (replay, freeze, LoRA, EWC-lite) is planned for
+> Phase 8–11 and does not exist yet.
 
 Full breakdown in [ARCHITECTURE.md](./ARCHITECTURE.md#4-project-structure--single-crate).
 
@@ -120,7 +119,8 @@ Details and expected tradeoffs in
 Active research project. **Phase 5 (Evaluation Harness) is complete** —
 `eval.rs` loads any checkpoint, scores cloze probes with exact first-token
 match, and computes perplexity. The Stage 1 baseline is recorded:
-`probe_accuracy = 44.0%`, `perplexity = 14.471`. 37/37 tests pass.
+`probe_accuracy ≈ 37–44%`, `perplexity ≈ 7.5–14.5` (varies with the seeded
+BPE/dataset split). 38/38 tests pass.
 
 | Phase | Description | Status |
 |---|---|---|
